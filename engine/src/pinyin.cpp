@@ -1,9 +1,16 @@
 #include "wubi/pinyin.h"
 
+#include <cmath>
+#include <cstdlib>
+
 #include <algorithm>
 #include <unordered_set>
 
 namespace wubi {
+
+// 每个词的固定代价：词典权重是出现次数，单字权重远大于词，代价要足够大才会选多字词。
+// 16 是用一组常用句子比较后选的值（见 docs/design-v1.md）。
+static double WordCost() { return 16.0; }
 
 namespace {
 
@@ -168,29 +175,36 @@ Pinyin::Result Pinyin::Lookup(std::string_view input, Charset charset, size_t li
   const Segmentation& best = segs.front();
   const size_t n = best.tokens.size();
 
-  // 2. 整句：无整串词时，从左到右每次取能匹配的最长词
+  // 2. 整句：无整串词时，用动态规划找总分最高的分词（词频对数 - 每个词的固定代价，
+  //    倾向于更少、更常用的词），取代原来的“从左到右最长词”
   if (!has_full_match && n >= 2) {
-    std::string sentence;
-    size_t pos = 0;
-    while (pos < n) {
-      size_t take = 0;
-      uint32_t rec = 0;
-      for (size_t k = n - pos; k >= 1; --k) {
-        auto m = Match(best.tokens, pos, k, charset, 1, k >= 2);
-        if (!m.empty()) {
-          take = k;
-          rec = m[0];
-          break;
+    const double kWordCost = WordCost();
+    std::vector<double> score(n + 1, -1e18);
+    std::vector<size_t> from(n + 1, 0);
+    std::vector<uint32_t> pick(n + 1, 0);
+    score[0] = 0;
+    for (size_t end = 1; end <= n; ++end) {
+      for (size_t k = 1; k <= std::min<size_t>(end, 8); ++k) {
+        size_t start = end - k;
+        if (score[start] <= -1e17) continue;
+        // 只有最后一个词允许末音节是前缀
+        auto m = Match(best.tokens, start, k, charset, 1, k >= 2 && end == n);
+        if (m.empty()) continue;
+        double s = score[start] + std::log(static_cast<double>(dict_->Weight(m[0])) + 1.0) - kWordCost;
+        if (s > score[end]) {
+          score[end] = s;
+          from[end] = start;
+          pick[end] = m[0];
         }
       }
-      if (take == 0) {
-        sentence.clear();
-        break;
-      }
-      sentence += dict_->Text(rec);
-      pos += take;
     }
-    res.sentence = sentence;
+    if (score[n] > -1e17) {
+      std::vector<uint32_t> words;
+      for (size_t pos = n; pos > 0; pos = from[pos]) words.push_back(pick[pos]);
+      std::string sentence;
+      for (auto it = words.rbegin(); it != words.rend(); ++it) sentence += dict_->Text(*it);
+      res.sentence = sentence;
+    }
   }
 
   // 3. 首部若干音节的词，最后是首音节单字（选中后剩余部分继续输入）

@@ -181,6 +181,22 @@ int main(int argc, char** argv) {
   CHECK(!e.WouldHandle(KeyEvent::Of('a')));
   e.set_ascii_mode(false);
 
+  // ---- 整句（动态规划）----
+  {
+    Engine p;
+    CHECK(p.Load(dir, nullptr));
+    p.config().mode = InputMode::Pinyin;
+    auto has = [&](const std::string& in, const std::string& want) {
+      for (auto& x : p.Query(in))
+        if (x.source == CandidateSource::Sentence) return x.text == want;
+      return false;
+    };
+    CHECK(has("wojintianhenmang", "我今天很忙"));
+    CHECK(has("zhegewentihennanjiejue", "这个问题很难解决"));
+    CHECK(has("mingtianxiayu", "明天下雨"));
+    CHECK(has("wozaixuexizhongwen", "我在学习中文"));
+  }
+
   // ---- 第二批：临时拼音 / 智能标点 / 快捷输入 ----
   {
     Engine t;
@@ -225,6 +241,8 @@ int main(int argc, char** argv) {
     CHECK_EQ(Type(t, "zv100010<sp>"), std::string("十万零一十"));
     CHECK_EQ(Type(t, "zv2005.06<sp>"), std::string("二千零五点零六"));
     CHECK_EQ(t.Query("zv100")[1].text, std::string("壹佰元整"));
+    Type(t, "zv12");
+    CHECK_EQ(t.SelectOnPage(1).commit, std::string("壹拾贰元整"));   // 鼠标/UIless 选词不受数字输入影响
     // zv 符号：类别补全
     CHECK(!t.Query("zv").empty());
     Type(t, "zvj");

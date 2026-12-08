@@ -8,6 +8,7 @@
 #include "globals.h"
 #include "settings.h"
 #include "status_window.h"
+#include "ui_element.h"
 #include "wubi/engine.h"
 
 namespace wubi_tsf {
@@ -68,6 +69,10 @@ class TextService : public ITfTextInputProcessorEx,
   void ApplyMenuCommand(UINT id);
   HWND menu_owner() const;
   void ShowLangMenu(POINT pt);
+  // 候选列表 UI 元素回调（UIless 程序）
+  void OnUiElementShow(bool show);
+  void OnUiElementSelect(int index);
+  void OnUiElementAbort();
 
  private:
   virtual ~TextService();
@@ -129,6 +134,14 @@ class TextService : public ITfTextInputProcessorEx,
   void ShowSwitchHint(const std::wstring& text);
   void OnStatusAction(int action, POINT pt);
   HWND FocusWindow();
+  void ShowCandidates(const RECT& caret);
+  void HideCandidates();
+  void UpdateUiElement();
+  void EndUiElement();
+  CandidateListUI* ui_ = nullptr;
+  DWORD ui_id_ = 0;
+  bool ui_began_ = false;
+  RECT last_caret_ = {};
   StatusBar status_;
   HintWindow hint_;
   ULONGLONG settings_stamp_ = 0;

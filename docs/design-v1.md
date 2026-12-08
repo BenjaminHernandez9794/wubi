@@ -99,3 +99,11 @@ wubi-ime/
 - 用户词库：%APPDATA%\WubiIME\user_dict.txt（文字/五笔码/拼音串/次数），多进程共享，保存时与磁盘合并；拼音整句、分段选词自动造词；拼音默认调频，五笔默认固定码位
 - 切换提示：光标旁 0.9 秒；悬浮状态条默认关，托盘菜单或设置里打开，位置存注册表
 - 设置程序 wubi_settings.exe：常规 / 外观 / 用户词库 / 关于；TSF 通过注册表键修改时间发现设置变化
+
+### 2026-12-08 第三阶段第二、三批
+- z 临时拼音只在纯五笔模式生效（混输下 z 开头本来就是拼音）；zv 引导符号和数字，数字键在 zv 数字模式下是输入
+- 智能标点：引擎记录最后一个字符（含交给应用的按键），数字后的 . , : 不转换；换输入框清空引号配对
+- 输入范围：OnSetFocus 时异步读 GUID_PROP_INPUTSCOPE（先 GetAppProperty 再 GetProperty），密码/邮箱/数字/电话/文件名临时英文；网址栏默认不切（设置可开）
+- 整句：DP，score = Σ(log(weight+1) − 16)
+- UIless：CandidateListUI 只报告当前页；BeginUIElement 返回 show=FALSE 时不显示候选窗
+- 安装包：NSIS（Linux 上 makensis 生成），CI 的 package 作业产出 wubi-ime-setup-<版本>.exe

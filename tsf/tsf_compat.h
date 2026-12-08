@@ -68,3 +68,41 @@ __CRT_UUID_DECL(ITfLangBarItemButton, 0x28c7f1d0, 0xde25, 0x11d2, 0xaf, 0xdd, 0x
 #endif
 
 #endif  // __MINGW32__
+
+// 候选列表 UI 元素（UIless 模式：全屏游戏等由应用自己画候选）
+#ifndef TF_CLUIE_DOCUMENTMGR
+#define TF_CLUIE_DOCUMENTMGR 0x00000001
+#define TF_CLUIE_COUNT 0x00000002
+#define TF_CLUIE_SELECTION 0x00000004
+#define TF_CLUIE_STRING 0x00000008
+#define TF_CLUIE_PAGEINDEX 0x00000010
+#define TF_CLUIE_CURRENTPAGE 0x00000020
+#endif
+
+#if defined(__MINGW32__)
+#ifndef __ITfCandidateListUIElement_INTERFACE_DEFINED__
+#define __ITfCandidateListUIElement_INTERFACE_DEFINED__
+struct ITfCandidateListUIElement : public ITfUIElement {
+  virtual HRESULT STDMETHODCALLTYPE GetUpdatedFlags(DWORD* pdwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDocumentMgr(ITfDocumentMgr** ppdim) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetCount(UINT* puCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSelection(UINT* puIndex) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetString(UINT uIndex, BSTR* pstr) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetPageIndex(UINT* pIndex, UINT uSize, UINT* puPageCnt) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPageIndex(UINT* pIndex, UINT uPageCnt) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetCurrentPage(UINT* puPage) = 0;
+};
+__CRT_UUID_DECL(ITfCandidateListUIElement, 0xea1ea138, 0x19df, 0x11d7, 0xa6, 0xd2, 0x00, 0x06, 0x5b, 0x84,
+                0x43, 0x5c)
+#endif
+#ifndef __ITfCandidateListUIElementBehavior_INTERFACE_DEFINED__
+#define __ITfCandidateListUIElementBehavior_INTERFACE_DEFINED__
+struct ITfCandidateListUIElementBehavior : public ITfCandidateListUIElement {
+  virtual HRESULT STDMETHODCALLTYPE SetSelection(UINT nIndex) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Finalize() = 0;
+  virtual HRESULT STDMETHODCALLTYPE Abort() = 0;
+};
+__CRT_UUID_DECL(ITfCandidateListUIElementBehavior, 0x85fad185, 0x58ce, 0x497a, 0x94, 0x60, 0x35, 0x53, 0x66,
+                0xb6, 0x4b, 0x9a)
+#endif
+#endif  // __MINGW32__

@@ -3,6 +3,9 @@
 #include <inputscope.h>
 #include <shellapi.h>
 
+#include <cstdarg>
+#include <cstdio>
+
 #include "display_attribute.h"
 #include "edit_session.h"
 #include "langbar.h"
@@ -12,6 +15,32 @@ namespace wubi_tsf {
 namespace {
 
 bool KeyDown(int vk) { return (GetKeyState(vk) & 0x8000) != 0; }
+
+// 调试日志：HKCU\Software\WubiIME\DebugLog=1 时写到 %TEMP%\wubi_ime.log
+void DebugLog(const char* fmt, ...) {
+  static int enabled = -1;
+  if (enabled < 0) {
+    DWORD v = 0, size = sizeof(v);
+    enabled = RegGetValueW(HKEY_CURRENT_USER, L"Software\\WubiIME", L"DebugLog", RRF_RT_REG_DWORD, nullptr, &v,
+                           &size) == ERROR_SUCCESS && v != 0;
+  }
+  if (!enabled) return;
+  char buf[512];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  wchar_t path[MAX_PATH];
+  GetTempPathW(MAX_PATH, path);
+  wcscat_s(path, L"wubi_ime.log");
+  HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+  if (f == INVALID_HANDLE_VALUE) return;
+  char line[600];
+  int n = snprintf(line, sizeof(line), "[%lu] %s\r\n", GetCurrentProcessId(), buf);
+  DWORD w = 0;
+  WriteFile(f, line, n, &w, nullptr);
+  CloseHandle(f);
+}
 
 bool FileExists(const std::wstring& path) {
   DWORD a = GetFileAttributesW(path.c_str());
@@ -93,6 +122,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr, TfClientId client
   }
 
   status_.Create([this](int action, POINT pt) { OnStatusAction(action, pt); });
+  ui_ = new CandidateListUI(this);
 
   SetOpenClose(true);
   InitCompartmentSink();
@@ -114,6 +144,11 @@ STDMETHODIMP TextService::Deactivate() {
   engine_.Reset();
   engine_.user_dict().Flush();
   candidates_.Destroy();
+  if (ui_) {
+    ui_->Detach();
+    ui_->Release();
+    ui_ = nullptr;
+  }
   status_.Destroy();
   hint_.Destroy();
 
@@ -235,7 +270,7 @@ STDMETHODIMP TextService::OnChange(REFGUID guid) {
   if (ascii != engine_.ascii_mode()) {
     if (engine_.composing() && composition_context_) CommitRawAndReset(composition_context_.Get());
     engine_.set_ascii_mode(ascii);
-    candidates_.Hide();
+    HideCandidates();
     if (langbar_) langbar_->Refresh();
     UpdateStatus();
   }
@@ -248,18 +283,35 @@ void TextService::CheckInputScope(ITfDocumentMgr* focus) {
   if (FAILED(focus->GetTop(ctx.Put())) || !ctx) return;
   ComPtr<TextService> self(this);
   const bool include_url = settings_.scope_ascii_url;
-  EditSession::Run(ctx.Get(), client_id_, TF_ES_ASYNCDONTCARE | TF_ES_READ,
+  HRESULT hr_run = EditSession::Run(ctx.Get(), client_id_, TF_ES_ASYNCDONTCARE | TF_ES_READ,
                    [this, self, ctx, include_url](TfEditCookie ec) {
     if (!thread_mgr_) return S_OK;
-    ComPtr<ITfProperty> prop;
+    // 输入范围是应用提供的属性：先用 GetAppProperty（Chromium 等），再退回 GetProperty
+    ComPtr<ITfReadOnlyProperty> prop;
     ComPtr<ITfRange> range;
-    if (FAILED(ctx->GetProperty(kPropInputScope, prop.Put())) || !prop ||
-        FAILED(ctx->GetStart(ec, range.Put())) || !range)
+    HRESULT hr_p = ctx->GetAppProperty(kPropInputScope, prop.Put());
+    if (FAILED(hr_p) || !prop) {
+      ComPtr<ITfProperty> p2;
+      hr_p = ctx->GetProperty(kPropInputScope, p2.Put());
+      if (SUCCEEDED(hr_p) && p2) prop = ComPtr<ITfReadOnlyProperty>(p2.Get());
+    }
+    if (FAILED(hr_p) || !prop) {
+      DebugLog("scope: GetProperty hr=%08lx", static_cast<unsigned long>(hr_p));
+      return S_OK;
+    }
+    // 优先用当前选区（光标处），取不到再用文档开头
+    TF_SELECTION sel = {};
+    ULONG nsel = 0;
+    if (SUCCEEDED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &nsel)) && nsel == 1 && sel.range)
+      range.Attach(sel.range);
+    else if (FAILED(ctx->GetStart(ec, range.Put())) || !range)
       return S_OK;
     VARIANT v;
     VariantInit(&v);
     bool ascii = false;
-    if (SUCCEEDED(prop->GetValue(ec, range.Get(), &v)) && v.vt == VT_UNKNOWN && v.punkVal) {
+    HRESULT hr_v = prop->GetValue(ec, range.Get(), &v);
+    DebugLog("scope: GetValue hr=%08lx vt=%d", static_cast<unsigned long>(hr_v), v.vt);
+    if (SUCCEEDED(hr_v) && v.vt == VT_UNKNOWN && v.punkVal) {
       ITfInputScope* is = nullptr;
       if (SUCCEEDED(v.punkVal->QueryInterface(__uuidof(ITfInputScope), reinterpret_cast<void**>(&is))) && is) {
         InputScope* scopes = nullptr;
@@ -267,6 +319,7 @@ void TextService::CheckInputScope(ITfDocumentMgr* focus) {
         if (SUCCEEDED(is->GetInputScopes(&scopes, &n)) && scopes) {
           for (UINT i = 0; i < n; ++i) {
             int s = static_cast<int>(scopes[i]);
+            DebugLog("scope: [%u]=%d", i, s);
             if (s == IS_PASSWORD || s == IS_EMAIL_USERNAME || s == IS_EMAIL_SMTPEMAILADDRESS ||
                 s == IS_LOGINNAME || s == IS_DIGITS || s == IS_NUMBER || s == IS_ALPHANUMERIC_HALFWIDTH ||
                 s == IS_FILE_FULLFILEPATH || s == IS_FILE_FILENAME || (s >= 32 && s <= 35) ||
@@ -283,12 +336,13 @@ void TextService::CheckInputScope(ITfDocumentMgr* focus) {
       // 临时切英文，不改用户自己的选择；换到普通输入框会恢复
       engine_.set_ascii_mode(true);
       SetOpenClose(false);
-      candidates_.Hide();
+      HideCandidates();
       if (langbar_) langbar_->Refresh();
       UpdateStatus();
     }
     return S_OK;
   });
+  DebugLog("scope: run hr=%08lx", static_cast<unsigned long>(hr_run));
 }
 
 void TextService::RestoreUserAscii() {
@@ -304,7 +358,7 @@ void TextService::ToggleAscii() {
   if (engine_.composing() && composition_context_) CommitRawAndReset(composition_context_.Get());
   engine_.set_ascii_mode(!engine_.ascii_mode());
   user_ascii_ = engine_.ascii_mode();
-  candidates_.Hide();
+  HideCandidates();
   SetOpenClose(!engine_.ascii_mode());
   if (langbar_) langbar_->Refresh();
   UpdateStatus();
@@ -455,9 +509,10 @@ HWND TextService::menu_owner() const {
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   // 切换到别的文档：丢掉未完成的组字（应用会自己结束旧文档里的组字）
   if (!composition_) engine_.Reset();
-  candidates_.Hide();
+  HideCandidates();
   doc_hwnd_ = nullptr;
   focused_ = focus != nullptr;
+  DebugLog("OnSetFocus doc=%p", static_cast<void*>(focus));
   CheckSettings();
   engine_.ResetPunctState();
   UpdateStatus();
@@ -472,7 +527,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
 STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
   foreground_ = foreground != FALSE;
   if (!foreground) {
-    candidates_.Hide();
+    HideCandidates();
     hint_.Hide();
     engine_.user_dict().Flush();
   }
@@ -640,13 +695,75 @@ void TextService::CommitRawAndReset(ITfContext* ctx) {
 void TextService::OnCandidateClick(int action) {
   ITfContext* ctx = composition_context_.Get();
   if (!ctx || !engine_.composing()) return;
-  wubi::KeyEvent k;
-  if (action == CandidateWindow::kPrevPage) k = wubi::KeyEvent::Special(wubi::KeyEvent::PageUp);
-  else if (action == CandidateWindow::kNextPage) k = wubi::KeyEvent::Special(wubi::KeyEvent::PageDown);
-  else if (action >= 0 && action < 9) k = wubi::KeyEvent::Of(static_cast<char>('1' + action));
+  wubi::KeyResult r;
+  if (action == CandidateWindow::kPrevPage) r = engine_.ProcessKey(wubi::KeyEvent::Special(wubi::KeyEvent::PageUp));
+  else if (action == CandidateWindow::kNextPage) r = engine_.ProcessKey(wubi::KeyEvent::Special(wubi::KeyEvent::PageDown));
+  else if (action >= 0 && action < 9) r = engine_.SelectOnPage(action);
   else return;
-  wubi::KeyResult r = engine_.ProcessKey(k);
   ApplyResult(ctx, r);
+}
+
+// ---------------------------------------------------------------- 候选显示 + UI 元素
+
+void TextService::ShowCandidates(const RECT& caret) {
+  last_caret_ = caret;
+  UpdateUiElement();
+  if (!ui_ || ui_->shown()) candidates_.Show(engine_.context(), settings_, caret);
+  else candidates_.Hide();  // UIless 程序自己画候选
+}
+
+void TextService::HideCandidates() {
+  candidates_.Hide();
+  EndUiElement();
+}
+
+void TextService::UpdateUiElement() {
+  if (!ui_ || !thread_mgr_) return;
+  std::vector<std::wstring> items;
+  for (const auto& c : engine_.context().page) items.push_back(Utf8ToWide(c.text));
+  ComPtr<ITfDocumentMgr> dm;
+  thread_mgr_->GetFocus(dm.Put());
+  ui_->SetContent(std::move(items), static_cast<UINT>(engine_.context().highlighted), dm.Get());
+  ComPtr<ITfUIElementMgr> mgr;
+  if (FAILED(thread_mgr_->QueryInterface(__uuidof(ITfUIElementMgr), reinterpret_cast<void**>(mgr.Put()))) || !mgr)
+    return;
+  if (!ui_began_) {
+    BOOL show = TRUE;
+    DWORD id = 0;
+    if (SUCCEEDED(mgr->BeginUIElement(ui_, &show, &id))) {
+      ui_began_ = true;
+      ui_id_ = id;
+      ui_->set_shown(show != FALSE);
+    }
+  } else {
+    mgr->UpdateUIElement(ui_id_);
+  }
+}
+
+void TextService::EndUiElement() {
+  if (!ui_began_ || !thread_mgr_) return;
+  ui_began_ = false;
+  ComPtr<ITfUIElementMgr> mgr;
+  if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfUIElementMgr), reinterpret_cast<void**>(mgr.Put()))) && mgr)
+    mgr->EndUIElement(ui_id_);
+}
+
+void TextService::OnUiElementShow(bool show) {
+  if (show && engine_.composing()) candidates_.Show(engine_.context(), settings_, last_caret_);
+  else candidates_.Hide();
+}
+
+void TextService::OnUiElementSelect(int index) {
+  ITfContext* ctx = composition_context_.Get();
+  if (!ctx || !engine_.composing()) return;
+  ApplyResult(ctx, engine_.SelectOnPage(index));
+}
+
+void TextService::OnUiElementAbort() {
+  ITfContext* ctx = composition_context_.Get();
+  engine_.Reset();
+  if (ctx) ApplyResult(ctx, wubi::KeyResult());
+  else HideCandidates();
 }
 
 // ---------------------------------------------------------------- 写入文档
@@ -670,8 +787,8 @@ void TextService::ApplyResult(ITfContext* ctx, const wubi::KeyResult& r) {
                        RECT rc = {};
                        bool ok = false;
                        UpdateDocument(ec, hold.Get(), commit, &rc, &ok);
-                       if (engine_.composing() && ok) candidates_.Show(engine_.context(), settings_, rc);
-                       else if (!engine_.composing()) candidates_.Hide();
+                       if (engine_.composing() && ok) ShowCandidates(rc);
+                       else if (!engine_.composing()) HideCandidates();
                        return S_OK;
                      });
     return;
@@ -684,9 +801,9 @@ void TextService::ApplyResult(ITfContext* ctx, const wubi::KeyResult& r) {
       ClientToScreen(GetFocus(), &pt);
       caret = {pt.x, pt.y, pt.x + 1, pt.y + 20};
     }
-    candidates_.Show(engine_.context(), settings_, caret);
+    ShowCandidates(caret);
   } else {
-    candidates_.Hide();
+    HideCandidates();
   }
 }
 
@@ -814,7 +931,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie, ITfComposition*)
   composition_.Reset();
   composition_context_.Reset();
   engine_.Reset();
-  candidates_.Hide();
+  HideCandidates();
   return S_OK;
 }
 

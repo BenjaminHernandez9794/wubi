@@ -444,6 +444,19 @@ bool Engine::WouldHandle(const KeyEvent& key) const {
   return key.code == KeyEvent::Space && config_.full_shape;
 }
 
+KeyResult Engine::SelectOnPage(int i) {
+  KeyResult r;
+  if (!composing() || i < 0 || i >= static_cast<int>(ctx_.page.size())) return r;
+  r.handled = true;
+  const int ps = std::max(1, std::min(9, config_.page_size));
+  Select(static_cast<size_t>(page_index_) * ps + i, &r);
+  if (!r.commit.empty()) {
+    unsigned char last = static_cast<unsigned char>(r.commit.back());
+    last_char_ = last < 0x80 ? static_cast<char>(last) : 0;
+  }
+  return r;
+}
+
 std::string Engine::TakeRawInput() {
   std::string s = pending_ + input_;
   Reset();
