@@ -131,6 +131,10 @@ int main(int argc, char** argv) {
   CHECK(Contains(e, "zg", "中国"));                          // 简拼
   CHECK_EQ(First(e, "zhongg"), std::string("中国"));          // 混合简拼
   CHECK_EQ(Type(e, "nihao<sp>"), std::string("你好"));
+  {
+    auto c = e.Query("women");
+    CHECK_EQ(c[0].comment, std::string("trwu"));            // 纯拼音也带五笔编码
+  }
 
   // ---- 中英 / 标点 / 全角 ----
   e.config().mode = InputMode::Mixed;
@@ -141,6 +145,13 @@ int main(int argc, char** argv) {
   e.config().chinese_punct = false;
   e.config().full_shape = true;
   CHECK_EQ(Type(e, "1"), std::string("１"));
+  // 英文状态 + 全角：字母、数字、空格都转全角
+  e.set_ascii_mode(true);
+  CHECK(e.WouldHandle(KeyEvent::Of('a')));
+  CHECK(e.WouldHandle(KeyEvent::Special(KeyEvent::Space)));
+  CHECK(!e.WouldHandle(KeyEvent::Special(KeyEvent::Backspace)));
+  CHECK_EQ(Type(e, "aB1<sp>"), std::string("ａＢ１　"));
+  e.set_ascii_mode(false);
 
 
   // ---- WouldHandle / TakeRawInput（TSF 前端用）----

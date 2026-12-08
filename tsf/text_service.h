@@ -118,6 +118,10 @@ class TextService : public ITfTextInputProcessorEx,
 
   bool shift_pending_ = false;      // Shift 按下后没有按别的键：松开时切中英
   bool updating_openclose_ = false;
+  bool user_ascii_ = false;         // 用户自己选的中英状态（Shift / 托盘），切换输入框时恢复
+  HWND doc_hwnd_ = nullptr;         // 当前文档所在窗口，候选窗挂在它下面
+  void RestoreUserAscii();
+  void UpdateDocWindow(TfEditCookie ec, ITfContext* ctx);
 };
 
 }  // namespace wubi_tsf

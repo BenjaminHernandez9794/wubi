@@ -88,3 +88,9 @@ wubi-ime/
 - 设置存 HKCU\Software\WubiIME（Mode、ChinesePunct、FullShape、Vertical、PageSize、FontSize、Theme）。
 - 引擎新增 WouldHandle()（OnTestKeyDown 不改状态地判断是否吃键）、TakeRawInput()。
 - 延后：悬浮状态条与切换提示、设置程序、UIless 模式（全屏游戏）。
+
+### 2026-12-08 v0.2.1 调整
+- 中英状态以用户的切换为准，切换输入框时恢复（应对 Edge 地址栏等改动系统开关）
+- 英文状态下全角对字母数字生效
+- 纯拼音模式也显示五笔编码
+- 候选窗挂在文档窗口下，兼容开始菜单搜索等沉浸式窗口

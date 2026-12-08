@@ -138,7 +138,7 @@ std::vector<Candidate> Engine::PinyinCandidates(const std::string& in) const {
   std::vector<Candidate> out;
   auto res = pinyin_->Lookup(in, config_.charset);
   auto hint = [this](std::string_view text) -> std::string {
-    if (!config_.pinyin_wubi_hint || config_.mode == InputMode::Pinyin) return {};
+    if (!config_.pinyin_wubi_hint) return {};  // 纯拼音也显示，帮助记码
     int64_t r = wubi_.ReverseFind(text);
     return r < 0 ? std::string() : std::string(wubi_.Key(static_cast<uint32_t>(r)));
   };
@@ -301,8 +301,15 @@ static bool IsPunctKey(char c) {
   return std::string(",.?!:;()[]{}<>\\^_~$`\"'").find(c) != std::string::npos;
 }
 
+bool Engine::AsciiFullShape(const KeyEvent& key) const {
+  if (!ascii_mode_ || !config_.full_shape || key.ctrl || key.alt) return false;
+  if (key.code == KeyEvent::Space) return true;
+  return key.code == KeyEvent::Char && key.ch >= 0x21 && key.ch <= 0x7E;
+}
+
 bool Engine::WouldHandle(const KeyEvent& key) const {
-  if (ascii_mode_ || !wubi_.loaded()) return false;
+  if (!wubi_.loaded()) return false;
+  if (ascii_mode_) return AsciiFullShape(key);  // 英文状态：只在全角时把字符转成全角
   if (key.ctrl || key.alt) return false;
   if (composing()) {
     return true;
@@ -324,7 +331,14 @@ std::string Engine::TakeRawInput() {
 
 KeyResult Engine::ProcessKey(const KeyEvent& key) {
   KeyResult r;
-  if (ascii_mode_ || !wubi_.loaded()) return r;
+  if (!wubi_.loaded()) return r;
+  if (ascii_mode_) {
+    if (AsciiFullShape(key)) {
+      r.handled = true;
+      r.commit = FullShape(key.code == KeyEvent::Space ? ' ' : key.ch);
+    }
+    return r;
+  }
   const bool composing = !input_.empty() || !pending_.empty();
 
   if (key.ctrl || key.alt) return r;  // 组合键交给应用（前端可在此之前处理自己的快捷键）

@@ -229,9 +229,18 @@ STDMETHODIMP TextService::OnChange(REFGUID guid) {
   return S_OK;
 }
 
+void TextService::RestoreUserAscii() {
+  if (engine_.ascii_mode() != user_ascii_) {
+    engine_.set_ascii_mode(user_ascii_);
+    if (langbar_) langbar_->Refresh();
+  }
+  if (GetOpenClose() == user_ascii_) SetOpenClose(!user_ascii_);
+}
+
 void TextService::ToggleAscii() {
   if (engine_.composing() && composition_context_) CommitRawAndReset(composition_context_.Get());
   engine_.set_ascii_mode(!engine_.ascii_mode());
+  user_ascii_ = engine_.ascii_mode();
   candidates_.Hide();
   SetOpenClose(!engine_.ascii_mode());
   if (langbar_) langbar_->Refresh();
@@ -263,10 +272,13 @@ HWND TextService::menu_owner() const {
 
 // ---------------------------------------------------------------- 焦点
 
-STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr*, ITfDocumentMgr*) {
+STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   // 切换到别的文档：丢掉未完成的组字（应用会自己结束旧文档里的组字）
   if (!composition_) engine_.Reset();
   candidates_.Hide();
+  doc_hwnd_ = nullptr;
+  // 有的应用（如 Edge 地址栏）会把系统中英开关关掉，换到别的输入框后恢复用户自己的选择
+  if (focus) RestoreUserAscii();
   return S_OK;
 }
 
@@ -296,12 +308,13 @@ TextService::KeyPlan TextService::PlanKey(WPARAM wp, LPARAM lp) const {
     p.action = KeyAction::TogglePunct;
     return p;
   }
-  if (shift && !ctrl && !alt && vk == VK_SPACE && !engine_.ascii_mode() && !engine_.composing()) {
+  if (shift && !ctrl && !alt && vk == VK_SPACE && !engine_.composing()) {
     p.action = KeyAction::ToggleShape;
     return p;
   }
 
-  if (!engine_loaded_ || engine_.ascii_mode()) return p;
+  // 英文状态只在全角时处理字符（转成全角），其余按键全部交给应用
+  if (!engine_loaded_ || (engine_.ascii_mode() && !settings_.full_shape)) return p;
 
   wubi::KeyEvent k;
   k.ctrl = ctrl;
@@ -484,6 +497,7 @@ void TextService::UpdateDocument(TfEditCookie ec, ITfContext* ctx, const std::ws
     if (composition_) {
       SetCompositionText(ec, ctx, Utf8ToWide(engine_.context().preedit), true);
       *have_caret = CaretRect(ec, ctx, caret);
+      UpdateDocWindow(ec, ctx);
     }
   } else if (composition_) {
     SetCompositionText(ec, ctx, L"", false);
@@ -555,6 +569,17 @@ void TextService::EndComposition(TfEditCookie ec, ITfContext* ctx) {
   composition_->EndComposition(ec);
   composition_.Reset();
   composition_context_.Reset();
+}
+
+void TextService::UpdateDocWindow(TfEditCookie, ITfContext* ctx) {
+  ComPtr<ITfContextView> view;
+  HWND w = nullptr;
+  if (SUCCEEDED(ctx->GetActiveView(view.Put())) && view) view->GetWnd(&w);
+  if (!w) w = GetFocus();
+  if (w) w = GetAncestor(w, GA_ROOT);
+  doc_hwnd_ = w;
+  // 候选窗作为文档窗口的从属窗口：在开始菜单搜索、UWP 等沉浸式窗口里也能浮在上面
+  candidates_.SetOwner(w);
 }
 
 bool TextService::CaretRect(TfEditCookie ec, ITfContext* ctx, RECT* rc) {

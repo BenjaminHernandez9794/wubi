@@ -30,6 +30,7 @@ class CandidateWindow {
 
   // 用引擎当前上下文刷新内容并显示在 caret（屏幕坐标）附近
   void Show(const wubi::Context& ctx, const Settings& settings, const RECT& caret);
+  void SetOwner(HWND owner);  // 换文档窗口时重建，保证和应用在同一层级
   void Hide();
   // 调试：把当前画面另存为 32 位 BMP（tools/tsf_preview 用）
   bool SaveSnapshot(const std::wstring& bmp_path);
@@ -62,6 +63,8 @@ class CandidateWindow {
                 float y, ID2D1Brush* brush);
 
   HWND hwnd_ = nullptr;
+  HWND owner_ = nullptr;
+  bool CreateHwnd(HWND owner);
   bool visible_ = false;
   ClickHandler on_click_;
 

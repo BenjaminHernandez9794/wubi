@@ -66,9 +66,27 @@ bool CandidateWindow::Create(ClickHandler on_click) {
     wc.lpszClassName = kWindowClass;
     if (!RegisterClassExW(&wc)) return false;
   }
+  return CreateHwnd(nullptr) && EnsureFactories();
+}
+
+bool CandidateWindow::CreateHwnd(HWND owner) {
   hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                          kWindowClass, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, g_module, this);
-  return hwnd_ != nullptr && EnsureFactories();
+                          kWindowClass, L"", WS_POPUP, 0, 0, 1, 1, owner, nullptr, g_module, this);
+  owner_ = owner;
+  visible_ = false;
+  return hwnd_ != nullptr;
+}
+
+void CandidateWindow::SetOwner(HWND owner) {
+  if (hwnd_ && !IsWindow(hwnd_)) hwnd_ = nullptr;  // 主人窗口关闭时系统会连带销毁我们
+  if (hwnd_ && owner == owner_) return;
+  // 窗口所在的 z 序层级（band）在创建时决定，换主人要重建
+  if (hwnd_) {
+    SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
+    DestroyWindow(hwnd_);
+    hwnd_ = nullptr;
+  }
+  if (!CreateHwnd(owner)) CreateHwnd(nullptr);
 }
 
 void CandidateWindow::Destroy() {
@@ -150,7 +168,9 @@ void CandidateWindow::DrawText(ID2D1RenderTarget* rt, IDWriteTextFormat* fmt, co
 }
 
 void CandidateWindow::Show(const wubi::Context& ctx, const Settings& settings, const RECT& caret) {
-  if (!hwnd_ || !EnsureFactories()) return;
+  if (hwnd_ && !IsWindow(hwnd_)) hwnd_ = nullptr;
+  if (!hwnd_ && !CreateHwnd(nullptr)) return;
+  if (!EnsureFactories()) return;
   settings_ = settings;
   const bool dark = settings.theme == 2 || (settings.theme == 0 && SystemUsesDarkTheme());
   if (dark) {
@@ -197,7 +217,7 @@ bool CandidateWindow::SaveSnapshot(const std::wstring& bmp_path) {
 }
 
 void CandidateWindow::Hide() {
-  if (hwnd_ && visible_) ShowWindow(hwnd_, SW_HIDE);
+  if (hwnd_ && visible_ && IsWindow(hwnd_)) ShowWindow(hwnd_, SW_HIDE);
   visible_ = false;
 }
 

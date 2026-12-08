@@ -104,6 +104,7 @@ class Engine {
   void CommitAll(const std::string& text, KeyResult* out);
   std::string PunctFor(char c);
   std::string FullShape(char c) const;
+  bool AsciiFullShape(const KeyEvent& key) const;
   bool PinyinEnabledFor(const std::string& in) const;
 
   Config config_;
