@@ -7,6 +7,7 @@
 #include "candidate_window.h"
 #include "globals.h"
 #include "settings.h"
+#include "status_window.h"
 #include "wubi/engine.h"
 
 namespace wubi_tsf {
@@ -66,6 +67,7 @@ class TextService : public ITfTextInputProcessorEx,
   void ToggleAscii();
   void ApplyMenuCommand(UINT id);
   HWND menu_owner() const;
+  void ShowLangMenu(POINT pt);
 
  private:
   virtual ~TextService();
@@ -121,6 +123,16 @@ class TextService : public ITfTextInputProcessorEx,
   bool user_ascii_ = false;         // 用户自己选的中英状态（Shift / 托盘），切换输入框时恢复
   HWND doc_hwnd_ = nullptr;         // 当前文档所在窗口，候选窗挂在它下面
   void RestoreUserAscii();
+  void CheckSettings();                 // 设置程序改过注册表后重新读取
+  void UpdateStatus();                  // 刷新悬浮状态条
+  void ShowSwitchHint(const std::wstring& text);
+  void OnStatusAction(int action, POINT pt);
+  HWND FocusWindow();
+  StatusBar status_;
+  HintWindow hint_;
+  ULONGLONG settings_stamp_ = 0;
+  bool focused_ = false;
+  bool foreground_ = true;
   void UpdateDocWindow(TfEditCookie ec, ITfContext* ctx);
 };
 

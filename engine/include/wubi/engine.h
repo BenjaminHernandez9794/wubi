@@ -9,6 +9,7 @@
 #include "wubi/dict.h"
 #include "wubi/encoder.h"
 #include "wubi/pinyin.h"
+#include "wubi/user_dict.h"
 
 namespace wubi {
 
@@ -27,6 +28,9 @@ struct Config {
   bool comma_period_paging = false;  // , . 翻页（默认关：组字时打 , . 直接首选上屏并输出标点）
   bool chinese_punct = true;         // 中文标点
   bool full_shape = false;           // 全角
+  bool learn_words = true;           // 拼音整句/分段选出的词自动造词
+  bool adaptive_pinyin = true;       // 拼音候选按使用次数调频
+  bool adaptive_wubi = false;        // 五笔候选调频（默认关：保持固定码位）
 };
 
 enum class CandidateSource { Wubi, WubiHint, Pinyin, Sentence };
@@ -90,6 +94,14 @@ class Engine {
   // 供测试和命令行工具：不改变状态，直接查询某串输入的全部候选
   std::vector<Candidate> Query(const std::string& input) const;
 
+  // 用户词库（path 为 UTF-8；空串表示只在内存里）
+  bool OpenUserDict(const std::string& path);
+  UserDict& user_dict() { return user_; }
+  const UserDict& user_dict() const { return user_; }
+  // 手动造词：返回生成的五笔编码（无法编码返回空串）
+  std::string AddUserWord(const std::string& text);
+  std::string CodeFor(const std::string& text) const;
+
   const Dict& wubi_dict() const { return wubi_; }
   const WubiEncoder& encoder() const { return *encoder_; }
 
@@ -107,7 +119,10 @@ class Engine {
   bool AsciiFullShape(const KeyEvent& key) const;
   bool PinyinEnabledFor(const std::string& in) const;
 
+  void LearnAndTouch(const Candidate& cand, const std::string& phrase, const std::string& full_input);
+
   Config config_;
+  UserDict user_;
   Dict wubi_;
   Dict pinyin_dict_;
   std::unique_ptr<Pinyin> pinyin_;

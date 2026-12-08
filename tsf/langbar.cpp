@@ -176,6 +176,9 @@ void LangBarButton::ShowMenu(POINT pt) {
   AppendMenuW(m, MF_STRING | check(s.chinese_punct), kMenuPunct, L"中文标点\tCtrl+.");
   AppendMenuW(m, MF_STRING | check(s.full_shape), kMenuFullShape, L"全角\tShift+Space");
   AppendMenuW(m, MF_STRING | check(s.vertical), kMenuVertical, L"候选竖排");
+  AppendMenuW(m, MF_STRING | check(s.show_status_bar), kMenuStatusBar, L"显示状态条");
+  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(m, MF_STRING, kMenuSettings, L"设置和词库…");
   HWND owner = owner_->menu_owner();
   UINT cmd = static_cast<UINT>(TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
                                                        TPM_BOTTOMALIGN, pt.x, pt.y, owner, nullptr));

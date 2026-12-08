@@ -1,5 +1,7 @@
 #include "text_service.h"
 
+#include <shellapi.h>
+
 #include "display_attribute.h"
 #include "edit_session.h"
 #include "langbar.h"
@@ -63,8 +65,10 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr, TfClientId client
   client_id_ = client_id;
 
   settings_.Load();
+  settings_stamp_ = SettingsStamp();
   settings_.ApplyTo(&engine_.config());
   engine_loaded_ = LoadEngine();
+  if (engine_loaded_) engine_.OpenUserDict(UserDictPath());
 
   if (!InitThreadMgrSink() || !InitKeySink()) {
     Deactivate();
@@ -87,8 +91,12 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr, TfClientId client
     lbim->AddItem(langbar_);
   }
 
+  status_.Create([this](int action, POINT pt) { OnStatusAction(action, pt); });
+
   SetOpenClose(true);
   InitCompartmentSink();
+  focused_ = true;
+  UpdateStatus();
   return S_OK;
 }
 
@@ -103,7 +111,10 @@ STDMETHODIMP TextService::Deactivate() {
   composition_.Reset();
   composition_context_.Reset();
   engine_.Reset();
+  engine_.user_dict().Flush();
   candidates_.Destroy();
+  status_.Destroy();
+  hint_.Destroy();
 
   UninitCompartmentSink();
   if (langbar_ && thread_mgr_) {
@@ -225,6 +236,7 @@ STDMETHODIMP TextService::OnChange(REFGUID guid) {
     engine_.set_ascii_mode(ascii);
     candidates_.Hide();
     if (langbar_) langbar_->Refresh();
+    UpdateStatus();
   }
   return S_OK;
 }
@@ -233,6 +245,7 @@ void TextService::RestoreUserAscii() {
   if (engine_.ascii_mode() != user_ascii_) {
     engine_.set_ascii_mode(user_ascii_);
     if (langbar_) langbar_->Refresh();
+    UpdateStatus();
   }
   if (GetOpenClose() == user_ascii_) SetOpenClose(!user_ascii_);
 }
@@ -244,12 +257,113 @@ void TextService::ToggleAscii() {
   candidates_.Hide();
   SetOpenClose(!engine_.ascii_mode());
   if (langbar_) langbar_->Refresh();
+  UpdateStatus();
+  ShowSwitchHint(engine_.ascii_mode() ? L"英" : L"中");
 }
 
 void TextService::SettingsChanged() {
   settings_.ApplyTo(&engine_.config());
   settings_.Save();
+  settings_stamp_ = SettingsStamp();
   if (langbar_) langbar_->Refresh();
+  UpdateStatus();
+}
+
+void TextService::CheckSettings() {
+  ULONGLONG s = SettingsStamp();
+  if (s == settings_stamp_) return;
+  settings_stamp_ = s;
+  settings_.Load();
+  settings_.ApplyTo(&engine_.config());
+  if (langbar_) langbar_->Refresh();
+  UpdateStatus();
+}
+
+HWND TextService::FocusWindow() {
+  HWND w = nullptr;
+  ComPtr<ITfDocumentMgr> dm;
+  ComPtr<ITfContext> ctx;
+  ComPtr<ITfContextView> view;
+  if (thread_mgr_ && SUCCEEDED(thread_mgr_->GetFocus(dm.Put())) && dm && SUCCEEDED(dm->GetTop(ctx.Put())) &&
+      ctx && SUCCEEDED(ctx->GetActiveView(view.Put())) && view)
+    view->GetWnd(&w);
+  if (!w) w = GetFocus();
+  return w ? GetAncestor(w, GA_ROOT) : nullptr;
+}
+
+void TextService::UpdateStatus() {
+  if (!settings_.show_status_bar || !focused_ || !foreground_ || !thread_mgr_) {
+    status_.Hide();
+    return;
+  }
+  StatusInfo info;
+  info.ascii = engine_.ascii_mode();
+  info.full_shape = settings_.full_shape;
+  info.chinese_punct = settings_.chinese_punct;
+  info.mode = settings_.mode;
+  info.dark = settings_.theme == 2 || (settings_.theme == 0 && SystemUsesDarkTheme());
+  if (status_.visible()) status_.Update(info);
+  else status_.Show(info, settings_.status_x, settings_.status_y, FocusWindow());
+}
+
+void TextService::ShowSwitchHint(const std::wstring& text) {
+  if (!settings_.switch_hint || !thread_mgr_) return;
+  const bool dark = settings_.theme == 2 || (settings_.theme == 0 && SystemUsesDarkTheme());
+  ComPtr<ITfDocumentMgr> dm;
+  ComPtr<ITfContext> ctx;
+  RECT rc = {};
+  bool ok = false;
+  if (SUCCEEDED(thread_mgr_->GetFocus(dm.Put())) && dm && SUCCEEDED(dm->GetTop(ctx.Put())) && ctx) {
+    EditSession::Run(ctx.Get(), client_id_, TF_ES_SYNC | TF_ES_READ, [&](TfEditCookie ec) {
+      TF_SELECTION sel = {};
+      ULONG n = 0;
+      ComPtr<ITfContextView> view;
+      if (SUCCEEDED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &n)) && n == 1 && sel.range) {
+        BOOL clipped = FALSE;
+        if (SUCCEEDED(ctx->GetActiveView(view.Put())) && view &&
+            SUCCEEDED(view->GetTextExt(ec, sel.range, &rc, &clipped)) && rc.bottom > rc.top)
+          ok = true;
+        sel.range->Release();
+      }
+      return S_OK;
+    });
+  }
+  if (!ok) {
+    GUITHREADINFO gti = {};
+    gti.cbSize = sizeof(gti);
+    if (GetGUIThreadInfo(GetCurrentThreadId(), &gti) && gti.hwndCaret) {
+      rc = gti.rcCaret;
+      MapWindowPoints(gti.hwndCaret, nullptr, reinterpret_cast<POINT*>(&rc), 2);
+      ok = rc.bottom > rc.top;
+    }
+  }
+  if (!ok) return;  // 拿不到光标位置就不提示（状态条和托盘图标仍会变）
+  hint_.Show(text, rc, FocusWindow(), dark);
+}
+
+void TextService::OnStatusAction(int action, POINT pt) {
+  switch (action) {
+    case StatusBar::kToggleAscii: ToggleAscii(); break;
+    case StatusBar::kToggleShape: ApplyMenuCommand(LangBarButton::kMenuFullShape); break;
+    case StatusBar::kTogglePunct: ApplyMenuCommand(LangBarButton::kMenuPunct); break;
+    case StatusBar::kNextMode: {
+      int m = (static_cast<int>(settings_.mode) + 1) % 3;
+      ApplyMenuCommand(m == 0 ? LangBarButton::kMenuWubi : m == 1 ? LangBarButton::kMenuMixed
+                                                                  : LangBarButton::kMenuPinyin);
+      break;
+    }
+    case StatusBar::kMenu: ShowLangMenu(pt); break;
+    case StatusBar::kMoved:
+      settings_.status_x = pt.x;
+      settings_.status_y = pt.y;
+      settings_.SaveStatusPos();
+      settings_stamp_ = SettingsStamp();
+      break;
+  }
+}
+
+void TextService::ShowLangMenu(POINT pt) {
+  if (langbar_) langbar_->ShowMenu(pt);
 }
 
 void TextService::ApplyMenuCommand(UINT id) {
@@ -260,9 +374,25 @@ void TextService::ApplyMenuCommand(UINT id) {
     case LangBarButton::kMenuPunct: settings_.chinese_punct = !settings_.chinese_punct; break;
     case LangBarButton::kMenuFullShape: settings_.full_shape = !settings_.full_shape; break;
     case LangBarButton::kMenuVertical: settings_.vertical = !settings_.vertical; break;
+    case LangBarButton::kMenuStatusBar: settings_.show_status_bar = !settings_.show_status_bar; break;
+    case LangBarButton::kMenuSettings: {
+      std::wstring dir = ModuleDir();
+      std::wstring exe = dir + L"\\..\\wubi_settings.exe";
+      if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) exe = dir + L"\\wubi_settings.exe";
+      ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      return;
+    }
     default: return;
   }
   SettingsChanged();
+  switch (id) {
+    case LangBarButton::kMenuWubi: ShowSwitchHint(L"纯五笔"); break;
+    case LangBarButton::kMenuMixed: ShowSwitchHint(L"五笔拼音混输"); break;
+    case LangBarButton::kMenuPinyin: ShowSwitchHint(L"纯拼音"); break;
+    case LangBarButton::kMenuPunct: ShowSwitchHint(settings_.chinese_punct ? L"中文标点" : L"英文标点"); break;
+    case LangBarButton::kMenuFullShape: ShowSwitchHint(settings_.full_shape ? L"全角" : L"半角"); break;
+    default: break;
+  }
 }
 
 HWND TextService::menu_owner() const {
@@ -277,13 +407,22 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   if (!composition_) engine_.Reset();
   candidates_.Hide();
   doc_hwnd_ = nullptr;
+  focused_ = focus != nullptr;
+  CheckSettings();
+  UpdateStatus();
   // 有的应用（如 Edge 地址栏）会把系统中英开关关掉，换到别的输入框后恢复用户自己的选择
   if (focus) RestoreUserAscii();
   return S_OK;
 }
 
 STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
-  if (!foreground) candidates_.Hide();
+  foreground_ = foreground != FALSE;
+  if (!foreground) {
+    candidates_.Hide();
+    hint_.Hide();
+    engine_.user_dict().Flush();
+  }
+  UpdateStatus();
   return S_OK;
 }
 
@@ -367,6 +506,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext*, WPARAM wp, LPARAM lp, BOOL*
     return S_OK;
   }
   shift_pending_ = false;
+  if (!engine_.composing()) CheckSettings();
   *eaten = PlanKey(wp, lp).action != KeyAction::None;
   return S_OK;
 }
@@ -378,6 +518,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL*
     return S_OK;
   }
   shift_pending_ = false;
+  if (!engine_.composing()) engine_.user_dict().ReloadIfChanged();
   KeyPlan p = PlanKey(wp, lp);
   *eaten = p.action != KeyAction::None;
   switch (p.action) {
@@ -386,16 +527,15 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL*
       break;
     case KeyAction::SetMode:
       if (engine_.composing()) CommitRawAndReset(ctx);
-      settings_.mode = p.mode;
-      SettingsChanged();
+      ApplyMenuCommand(p.mode == wubi::InputMode::Wubi ? LangBarButton::kMenuWubi
+                       : p.mode == wubi::InputMode::Pinyin ? LangBarButton::kMenuPinyin
+                                                           : LangBarButton::kMenuMixed);
       break;
     case KeyAction::TogglePunct:
-      settings_.chinese_punct = !settings_.chinese_punct;
-      SettingsChanged();
+      ApplyMenuCommand(LangBarButton::kMenuPunct);
       break;
     case KeyAction::ToggleShape:
-      settings_.full_shape = !settings_.full_shape;
-      SettingsChanged();
+      ApplyMenuCommand(LangBarButton::kMenuFullShape);
       break;
     case KeyAction::Engine: {
       wubi::KeyResult r = engine_.ProcessKey(p.key);

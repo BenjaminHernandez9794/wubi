@@ -17,6 +17,7 @@ class LangBarButton : public ITfLangBarItemButton, public ITfSource {
 
   void Detach() { owner_ = nullptr; }
   void Refresh();  // 状态变化后通知系统刷新图标和文字
+  void ShowMenu(POINT pt);
 
   // IUnknown
   STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override;
@@ -43,11 +44,11 @@ class LangBarButton : public ITfLangBarItemButton, public ITfSource {
   // 菜单命令
   enum MenuId : UINT {
     kMenuWubi = 1, kMenuMixed, kMenuPinyin, kMenuPunct, kMenuFullShape, kMenuVertical,
+    kMenuStatusBar, kMenuSettings,
   };
 
  private:
   virtual ~LangBarButton();
-  void ShowMenu(POINT pt);
 
   LONG refs_ = 1;
   TextService* owner_;

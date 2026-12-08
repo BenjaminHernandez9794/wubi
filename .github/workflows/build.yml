@@ -28,6 +28,7 @@ jobs:
           path: |
             build/Release/wubi_cli.exe
             build/Release/wubi_tsf.dll
+            build/Release/wubi_settings.exe
             build/data/*.bin
 
   package:
@@ -43,6 +44,7 @@ jobs:
           mkdir -p pkg/x64 pkg/x86 pkg/data
           cp art/build-x64/Release/wubi_tsf.dll pkg/x64/
           cp art/build-Win32/Release/wubi_tsf.dll pkg/x86/
+          cp art/build-Win32/Release/wubi_settings.exe pkg/
           cp art/build-x64/data/*.bin pkg/data/
           cp installer/* pkg/
           cp data/src/LICENSE* pkg/data/ 2>/dev/null || true

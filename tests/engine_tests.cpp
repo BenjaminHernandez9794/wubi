@@ -1,4 +1,5 @@
 // 引擎单元测试：engine_tests <词典目录>
+#include <cstdio>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -61,6 +62,7 @@ int main(int argc, char** argv) {
   std::string dir = argc > 1 ? argv[1] : "data/out";
   Engine e;
   std::string err;
+  e.config().adaptive_pinyin = false;  // 基础排序测试不受调频影响
   if (!e.Load(dir, &err)) {
     std::cerr << "load failed: " << err << "\n";
     return 1;
@@ -178,6 +180,67 @@ int main(int argc, char** argv) {
   e.set_ascii_mode(true);
   CHECK(!e.WouldHandle(KeyEvent::Of('a')));
   e.set_ascii_mode(false);
+
+  // ---- 用户词库 ----
+  {
+    Engine u;
+    CHECK(u.Load(dir, nullptr));
+    std::string path = std::string("/tmp/wubi_user_test.txt");
+    std::remove(path.c_str());
+    CHECK(u.OpenUserDict(path));
+    u.config().mode = InputMode::Pinyin;
+    // 分段选词后自动造词：xi'huan + ni -> 喜欢你
+    Type(u, "jintianqihenhao");
+    std::string out;
+    {
+      const auto& ctx = u.context();
+      for (size_t j = 0; j < ctx.page.size(); ++j)
+        if (ctx.page[j].source == CandidateSource::Sentence) { out = Type(u, std::string(1, char('1' + j))); break; }
+      if (out.empty()) out = Type(u, "1");   // 首选是整串词时分段选完
+      while (u.composing()) out += Type(u, "1");
+    }
+    std::cout << "  learned: " << out << " wubi=" << u.user_dict().Find(out)->wubi << " py=" << u.user_dict().Find(out)->pinyin << "\n";
+    CHECK(!out.empty());
+    CHECK(u.user_dict().Find(out) != nullptr);
+    CHECK_EQ(u.Query("jintianqihenhao")[0].text, out);          // 下次直接排第一
+    // 造出来的词也有五笔编码
+    std::string code = u.CodeFor(out);
+    CHECK_EQ(code.size(), size_t(4));
+    u.config().mode = InputMode::Mixed;
+    bool found = false;
+    for (auto& x : u.Query(code)) found = found || x.text == out;
+    CHECK(found);
+    // 手动造词 + 持久化
+    CHECK_EQ(u.AddUserWord("五笔输入法"), u.CodeFor("五笔输入法"));
+    Engine v;
+    CHECK(v.Load(dir, nullptr));
+    CHECK(v.OpenUserDict(path));
+    CHECK(v.user_dict().Find("五笔输入法") != nullptr);
+    CHECK(v.user_dict().Find(out) != nullptr);
+    // 删除
+    CHECK(v.user_dict().Remove("五笔输入法"));
+    Engine w;
+    CHECK(w.Load(dir, nullptr));
+    CHECK(w.OpenUserDict(path));
+    CHECK(w.user_dict().Find("五笔输入法") == nullptr);
+    // 拼音调频：选第 2 个候选几次后它排到前面
+    w.config().mode = InputMode::Pinyin;
+    auto before = w.Query("shi");
+    std::string second = before[1].text;
+    for (int i = 0; i < 3; ++i) Type(w, "shi2");
+    CHECK_EQ(w.Query("shi")[0].text, second);
+    // 五笔默认不调频
+    w.config().mode = InputMode::Wubi;
+    auto aa = w.Query("aa");
+    if (aa.size() > 1) {
+      for (int i = 0; i < 3; ++i) Type(w, "aa2");
+      CHECK_EQ(w.Query("aa")[0].text, aa[0].text);
+      w.config().adaptive_wubi = true;
+      CHECK_EQ(w.Query("aa")[0].text, aa[1].text);
+      w.config().adaptive_wubi = false;
+    }
+    std::remove(path.c_str());
+  }
 
   std::cout << g_passed << " passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;

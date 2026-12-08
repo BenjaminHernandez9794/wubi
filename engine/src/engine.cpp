@@ -73,6 +73,11 @@ size_t Engine::ExactWubiCount(const std::string& in) const {
   size_t n = 0;
   for (uint32_t r = range.first; r < range.second; ++r)
     if (wubi_.CharsetOf(r) <= config_.charset) ++n;
+  for (const UserEntry* e : user_.ByWubi(in)) {
+    bool dup = false;
+    for (uint32_t r = range.first; r < range.second && !dup; ++r) dup = wubi_.Text(r) == e->text;
+    if (!dup) ++n;
+  }
   return n;
 }
 
@@ -99,6 +104,17 @@ std::vector<Candidate> Engine::WubiCandidates(const std::string& in, bool with_h
   for (uint32_t r = range.first; r < range.second; ++r) {
     if (wubi_.CharsetOf(r) > config_.charset) continue;
     out.push_back({std::string(wubi_.Text(r)), "", CandidateSource::Wubi, in.size()});
+  }
+  // 用户词：排在系统词之后（固定码位），开了五笔调频则按使用次数排
+  for (const UserEntry* e : user_.ByWubi(in)) {
+    bool dup = false;
+    for (const auto& c : out) dup = dup || c.text == e->text;
+    if (!dup) out.push_back({e->text, "", CandidateSource::Wubi, in.size()});
+  }
+  if (config_.adaptive_wubi && out.size() > 1) {
+    std::stable_sort(out.begin(), out.end(), [this](const Candidate& a, const Candidate& b) {
+      return user_.Count(a.text) > user_.Count(b.text);
+    });
   }
 
   if (with_hints && config_.prefix_hints && in.size() < 4 && config_.max_prefix_hints > 0) {
@@ -140,7 +156,9 @@ std::vector<Candidate> Engine::PinyinCandidates(const std::string& in) const {
   auto hint = [this](std::string_view text) -> std::string {
     if (!config_.pinyin_wubi_hint) return {};  // 纯拼音也显示，帮助记码
     int64_t r = wubi_.ReverseFind(text);
-    return r < 0 ? std::string() : std::string(wubi_.Key(static_cast<uint32_t>(r)));
+    if (r >= 0) return std::string(wubi_.Key(static_cast<uint32_t>(r)));
+    const UserEntry* e = user_.Find(text);
+    return e ? e->wubi : std::string();
   };
   // 有整串词时整句不出现；整句放在部分匹配之前
   size_t insert_sentence_at = 0;
@@ -155,6 +173,25 @@ std::vector<Candidate> Engine::PinyinCandidates(const std::string& in) const {
   }
   if (res.words.size() == insert_sentence_at && !res.sentence.empty())
     out.push_back({res.sentence, "", CandidateSource::Sentence, in.size()});
+
+  // 调频：覆盖整串的候选按使用次数排（只在整串候选之间调整，不打乱分段候选）
+  if (config_.adaptive_pinyin) {
+    size_t full_end = 0;
+    while (full_end < out.size() && out[full_end].consumed >= in.size()) ++full_end;
+    std::stable_sort(out.begin(), out.begin() + full_end, [this](const Candidate& a, const Candidate& b) {
+      return user_.Count(a.text) > user_.Count(b.text);
+    });
+  }
+  // 用户造的词放最前
+  std::string key;
+  for (char c : in)
+    if (c != '\'') key.push_back(c);
+  auto mine = user_.ByPinyin(key);
+  if (!mine.empty()) {
+    std::vector<Candidate> head;
+    for (const UserEntry* e : mine) head.push_back({e->text, hint(e->text), CandidateSource::Pinyin, in.size()});
+    out.insert(out.begin(), head.begin(), head.end());
+  }
   return out;
 }
 
@@ -224,10 +261,50 @@ void Engine::CommitAll(const std::string& text, KeyResult* out) {
   Reset();
 }
 
+void Engine::LearnAndTouch(const Candidate& cand, const std::string& phrase, const std::string& full_input) {
+  if (config_.adaptive_pinyin || config_.adaptive_wubi) user_.Touch(cand.text);
+  const bool built = cand.source == CandidateSource::Sentence || phrase != cand.text;
+  if (!config_.learn_words || !built || SplitUtf8(phrase).size() < 2) return;
+  std::string key;
+  for (char c : full_input)
+    if (c != '\'') key.push_back(c);
+  std::string code = encoder_ ? encoder_->EncodeWord(phrase) : std::string();
+  // 系统码表里已经有这个词就不再记五笔编码
+  if (!code.empty()) {
+    auto r = wubi_.EqualRange(code);
+    for (uint32_t i = r.first; i < r.second; ++i)
+      if (wubi_.Text(i) == phrase) { code.clear(); break; }
+  }
+  user_.Learn(phrase, code, key);
+}
+
+bool Engine::OpenUserDict(const std::string& path) {
+  if (path.empty()) {
+    user_.OpenInMemory();
+    return true;
+  }
+  return user_.Open(path);
+}
+
+std::string Engine::CodeFor(const std::string& text) const {
+  if (!encoder_) return {};
+  if (SplitUtf8(text).size() == 1) return encoder_->CharCode(text);
+  return encoder_->EncodeWord(text);
+}
+
+std::string Engine::AddUserWord(const std::string& text) {
+  std::string code = CodeFor(text);
+  if (code.empty()) return {};
+  user_.Learn(text, code, "");
+  return code;
+}
+
 bool Engine::Select(size_t index, KeyResult* out) {
   if (index >= candidates_.size()) return false;
   Candidate cand = candidates_[index];
   if (cand.consumed >= input_.size()) {
+    const std::string full_input = history_.empty() ? input_ : history_.front().second;
+    LearnAndTouch(cand, pending_ + cand.text, full_input);
     CommitAll(cand.text, out);
     return true;
   }
@@ -237,6 +314,7 @@ bool Engine::Select(size_t index, KeyResult* out) {
   input_ = input_.substr(cand.consumed);
   while (!input_.empty() && input_[0] == '\'') input_.erase(0, 1);
   if (input_.empty()) {
+    LearnAndTouch(cand, pending_, history_.front().second);
     CommitAll("", out);
   } else {
     Update();

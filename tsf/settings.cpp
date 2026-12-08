@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include <shlobj.h>
+
 #include <algorithm>
 
 namespace wubi_tsf {
@@ -18,6 +20,16 @@ DWORD ReadDword(HKEY key, const wchar_t* name, DWORD def) {
 void WriteDword(HKEY key, const wchar_t* name, DWORD v) {
   RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof(v));
 }
+
+bool ReadBool(HKEY key, const wchar_t* name, bool def) { return ReadDword(key, name, def ? 1 : 0) != 0; }
+
+std::string ToUtf8(const std::wstring& w) {
+  if (w.empty()) return {};
+  int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+  std::string s(n, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), &s[0], n, nullptr, nullptr);
+  return s;
+}
 }  // namespace
 
 void Settings::Load() {
@@ -25,12 +37,26 @@ void Settings::Load() {
   if (RegOpenKeyExW(HKEY_CURRENT_USER, kKey, 0, KEY_READ, &key) != ERROR_SUCCESS) return;
   DWORD m = ReadDword(key, L"Mode", static_cast<DWORD>(mode));
   if (m <= 2) mode = static_cast<wubi::InputMode>(m);
-  chinese_punct = ReadDword(key, L"ChinesePunct", chinese_punct) != 0;
-  full_shape = ReadDword(key, L"FullShape", full_shape) != 0;
-  vertical = ReadDword(key, L"Vertical", vertical) != 0;
+  chinese_punct = ReadBool(key, L"ChinesePunct", chinese_punct);
+  full_shape = ReadBool(key, L"FullShape", full_shape);
+  vertical = ReadBool(key, L"Vertical", vertical);
   page_size = std::clamp(static_cast<int>(ReadDword(key, L"PageSize", page_size)), 1, 9);
   font_size = std::clamp(static_cast<int>(ReadDword(key, L"FontSize", font_size)), 12, 40);
   theme = std::clamp(static_cast<int>(ReadDword(key, L"Theme", theme)), 0, 2);
+  charset = std::clamp(static_cast<int>(ReadDword(key, L"Charset", charset)), 0, 2);
+  auto_commit_unique = ReadBool(key, L"AutoCommitUnique", auto_commit_unique);
+  fifth_code_commit = ReadBool(key, L"FifthCodeCommit", fifth_code_commit);
+  empty_code_clear = ReadBool(key, L"EmptyCodeClear", empty_code_clear);
+  prefix_hints = ReadBool(key, L"PrefixHints", prefix_hints);
+  pinyin_wubi_hint = ReadBool(key, L"PinyinWubiHint", pinyin_wubi_hint);
+  comma_period_paging = ReadBool(key, L"CommaPeriodPaging", comma_period_paging);
+  learn_words = ReadBool(key, L"LearnWords", learn_words);
+  adaptive_pinyin = ReadBool(key, L"AdaptivePinyin", adaptive_pinyin);
+  adaptive_wubi = ReadBool(key, L"AdaptiveWubi", adaptive_wubi);
+  show_status_bar = ReadBool(key, L"ShowStatusBar", show_status_bar);
+  switch_hint = ReadBool(key, L"SwitchHint", switch_hint);
+  status_x = static_cast<int>(ReadDword(key, L"StatusX", static_cast<DWORD>(status_x)));
+  status_y = static_cast<int>(ReadDword(key, L"StatusY", static_cast<DWORD>(status_y)));
   RegCloseKey(key);
 }
 
@@ -46,6 +72,28 @@ void Settings::Save() const {
   WriteDword(key, L"PageSize", page_size);
   WriteDword(key, L"FontSize", font_size);
   WriteDword(key, L"Theme", theme);
+  WriteDword(key, L"Charset", charset);
+  WriteDword(key, L"AutoCommitUnique", auto_commit_unique);
+  WriteDword(key, L"FifthCodeCommit", fifth_code_commit);
+  WriteDword(key, L"EmptyCodeClear", empty_code_clear);
+  WriteDword(key, L"PrefixHints", prefix_hints);
+  WriteDword(key, L"PinyinWubiHint", pinyin_wubi_hint);
+  WriteDword(key, L"CommaPeriodPaging", comma_period_paging);
+  WriteDword(key, L"LearnWords", learn_words);
+  WriteDword(key, L"AdaptivePinyin", adaptive_pinyin);
+  WriteDword(key, L"AdaptiveWubi", adaptive_wubi);
+  WriteDword(key, L"ShowStatusBar", show_status_bar);
+  WriteDword(key, L"SwitchHint", switch_hint);
+  RegCloseKey(key);
+}
+
+void Settings::SaveStatusPos() const {
+  HKEY key;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kKey, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) !=
+      ERROR_SUCCESS)
+    return;
+  WriteDword(key, L"StatusX", static_cast<DWORD>(status_x));
+  WriteDword(key, L"StatusY", static_cast<DWORD>(status_y));
   RegCloseKey(key);
 }
 
@@ -54,6 +102,26 @@ void Settings::ApplyTo(wubi::Config* c) const {
   c->chinese_punct = chinese_punct;
   c->full_shape = full_shape;
   c->page_size = page_size;
+  c->charset = static_cast<wubi::Charset>(charset);
+  c->auto_commit_unique = auto_commit_unique;
+  c->fifth_code_commit = fifth_code_commit;
+  c->empty_code_clear = empty_code_clear;
+  c->prefix_hints = prefix_hints;
+  c->pinyin_wubi_hint = pinyin_wubi_hint;
+  c->comma_period_paging = comma_period_paging;
+  c->learn_words = learn_words;
+  c->adaptive_pinyin = adaptive_pinyin;
+  c->adaptive_wubi = adaptive_wubi;
+}
+
+ULONGLONG SettingsStamp() {
+  HKEY key;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kKey, 0, KEY_READ, &key) != ERROR_SUCCESS) return 0;
+  FILETIME ft = {};
+  RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                   nullptr, &ft);
+  RegCloseKey(key);
+  return (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
 }
 
 bool SystemUsesDarkTheme() {
@@ -65,6 +133,15 @@ bool SystemUsesDarkTheme() {
   DWORD light = ReadDword(key, L"AppsUseLightTheme", 1);
   RegCloseKey(key);
   return light == 0;
+}
+
+std::string UserDictPath() {
+  wchar_t* p = nullptr;
+  std::wstring dir;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &p)) && p) dir = p;
+  if (p) CoTaskMemFree(p);
+  if (dir.empty()) return {};
+  return ToUtf8(dir + L"\\WubiIME\\user_dict.txt");
 }
 
 }  // namespace wubi_tsf

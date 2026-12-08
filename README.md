@@ -2,8 +2,10 @@
 
 当前进度：
 - 第一阶段：输入引擎 + 码表编译 + 命令行测试工具（已完成）
-- **第二阶段：TSF 前端 DLL（代码完成，待真机验证）**——候选窗按 `design/ui-v1` 清新薄荷风绘制
-- 下一阶段：设置程序、悬浮状态条、用户词库
+- 第二阶段：TSF 前端 DLL（已在 Win10 真机测试）——候选窗按 `design/ui-v1` 清新薄荷风绘制
+- **第三阶段 第一批：用户词库（自动造词、手动造词、调频、导入导出）、切换提示、悬浮状态条、设置程序（已完成）**
+- 第三阶段 第二批：z 键临时拼音、智能标点、快捷输入（日期时间、符号、大写金额）、输入框类型感知
+- 第三阶段 第三批：UIless（全屏游戏）、更好的拼音整句、正式安装包
 
 ## 目录
 
@@ -13,7 +15,7 @@ data/
   compile_dict.py         码表编译器：Rime 文本码表 -> 二进制 .bin
   src/                    码表源文件及许可证
 engine/
-  include/wubi/*.h        引擎公开接口（dict / pinyin / encoder / engine）
+  include/wubi/*.h        引擎公开接口（dict / pinyin / encoder / engine / user_dict）
   src/*.cpp               实现（与平台无关，Windows 用 CreateFileMapping，其他用 mmap）
 tsf/                      Windows TSF 前端（wubi_tsf.dll）
   text_service.*          文本服务：按键→引擎→组字/上屏，中英切换，快捷键
@@ -21,10 +23,12 @@ tsf/                      Windows TSF 前端（wubi_tsf.dll）
   langbar.*               托盘“输入模式”按钮（中/英、模式菜单）与动态图标
   display_attribute.*     组字串薄荷色点线下划线
   register.cpp            regsvr32 注册（COM + 输入法配置 + 类别）
-  settings.*              设置（HKCU\Software\WubiIME）
+  settings.*              设置（HKCU\Software\WubiIME），TSF 和设置程序共用
+  status_window.*         悬浮状态条（可拖动，点击切换）+ 切换提示
   tsf_compat.h            补齐 mingw 头文件缺的 TSF 接口
 installer/                install.bat / uninstall.bat（PowerShell，需管理员）
 tools/wubi_cli.cpp        命令行测试工具
+tools/wubi_settings.cpp   设置程序 wubi_settings.exe（常规 / 外观 / 用户词库 / 关于）
 tools/tsf_preview.cpp     候选窗渲染预览（输出 BMP，调试 UI 用）
 tests/engine_tests.cpp    单元测试
 .github/workflows/build.yml  Windows (MSVC x64/x86) 自动构建
@@ -70,6 +74,16 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 | 托盘图标 | 左键中/英，右键菜单：模式、中文标点、全角、候选竖排 |
 | 中英状态 | 记住用户用 Shift/托盘选的状态，切换输入框时恢复（应用把开关关掉也不影响下一个输入框） |
 | Caps Lock | 大写字母直接输出 |
+
+## 用户词库与设置
+
+- 词库文件：`%APPDATA%\WubiIME\user_dict.txt`（UTF-8，`文字<Tab>五笔编码<Tab>拼音输入<Tab>次数`），所有程序共享，改动会自动同步
+- 自动造词：拼音整句候选、分段选词拼出的词，会记下拼音输入串和按 86 版规则生成的五笔编码，下次排第一
+- 调频：拼音候选按使用次数排（默认开）；五笔候选默认保持固定码位，可在设置里打开
+- 手动造词、删除、导入（“文字 编码”或只写文字）、导出、清空：托盘右键 → 设置和词库…
+- 设置改完立即生效（输入法在下次按键或切换输入框时读取），不用重启程序
+- 托盘右键可打开“显示状态条”；状态条可拖动，点“中/英”“全/半”“。/.”“五/混/拼”切换，右键弹出菜单
+- 切换中英、模式、标点、全半角时，光标旁会短暂提示（可在设置里关掉）
 
 ## 命令行工具
 

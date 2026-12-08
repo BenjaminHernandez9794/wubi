@@ -30,6 +30,7 @@ if ($has86) {
   Copy-Item "$src\x86\wubi_tsf.dll" "$dst\x86\" -Force
 }
 Copy-Item "$src\uninstall.ps1" "$dst\" -Force
+if (Test-Path "$src\wubi_settings.exe") { Copy-Item "$src\wubi_settings.exe" "$dst\" -Force }
 
 # 64 位程序用 x64 DLL，32 位程序用 x86 DLL
 Start-Process "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList "/s `"$dst\x64\wubi_tsf.dll`"" -Wait
