@@ -184,13 +184,13 @@ void StatusBar::Paint(HDC dc) {
   RECT logo = {static_cast<int>(5 * scale_), static_cast<int>(5 * scale_),
                static_cast<int>((5 + 20) * scale_), static_cast<int>(25 * scale_)};
   FillRound(mem, logo, static_cast<int>(6 * scale_), c.accent, c.accent);
-  HFONT small = MakeFont(static_cast<int>(12 * scale_), true);
-  HGDIOBJ of = SelectObject(mem, small);
+  HFONT font_small = MakeFont(static_cast<int>(12 * scale_), true);
+  HGDIOBJ of = SelectObject(mem, font_small);
   SetTextColor(mem, info_.dark ? RGB(0x10, 0x20, 0x1C) : RGB(255, 255, 255));
   DrawTextW(mem, L"五", -1, &logo, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-  HFONT big = MakeFont(static_cast<int>(15 * scale_), true);
-  SelectObject(mem, big);
+  HFONT font_big = MakeFont(static_cast<int>(15 * scale_), true);
+  SelectObject(mem, font_big);
   const wchar_t* texts[4] = {info_.ascii ? L"英" : L"中", info_.full_shape ? L"全" : L"半",
                              info_.chinese_punct ? L"。" : L".", ModeText(info_.mode)};
   for (int i = 0; i < 4; ++i) {
@@ -206,8 +206,8 @@ void StatusBar::Paint(HDC dc) {
     DrawTextW(mem, texts[i], -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
   }
   SelectObject(mem, of);
-  DeleteObject(small);
-  DeleteObject(big);
+  DeleteObject(font_small);
+  DeleteObject(font_big);
   BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
   SelectObject(mem, obmp);
   DeleteObject(bmp);

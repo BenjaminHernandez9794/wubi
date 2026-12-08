@@ -35,6 +35,11 @@ struct Settings {
   bool adaptive_wubi = false;
   bool show_status_bar = false;  // 悬浮状态条
   bool switch_hint = true;       // 切换中英/模式时在光标旁提示
+  bool scope_ascii = true;       // 密码、邮箱、数字等输入框自动用英文
+  bool scope_ascii_url = false;  // 网址栏也自动用英文（默认关：很多人在地址栏直接搜中文）
+  bool temp_pinyin = true;       // 纯五笔下 z 键临时拼音
+  bool smart_punct = true;       // 数字后的 . , : 保持英文
+  bool shortcuts = true;         // rq/sj/xq 日期时间、zv 符号与数字
   int status_x = -1, status_y = -1;  // 状态条位置（-1 = 默认右下角）
 
   void Load();

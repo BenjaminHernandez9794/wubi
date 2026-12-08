@@ -31,9 +31,13 @@ struct Config {
   bool learn_words = true;           // 拼音整句/分段选出的词自动造词
   bool adaptive_pinyin = true;       // 拼音候选按使用次数调频
   bool adaptive_wubi = false;        // 五笔候选调频（默认关：保持固定码位）
+  bool temp_pinyin = true;           // 纯五笔下 z 引导临时拼音
+  bool smart_punct = true;           // 数字后的 . , : 保持英文
+  bool shortcuts = true;             // rq/sj/xq 日期时间，zv 符号与数字
 };
 
-enum class CandidateSource { Wubi, WubiHint, Pinyin, Sentence };
+// Completion：选中后不上屏，而是把输入补全为 zv+comment（符号类别）
+enum class CandidateSource { Wubi, WubiHint, Pinyin, Sentence, Completion };
 
 struct Candidate {
   std::string text;
@@ -87,6 +91,10 @@ class Engine {
   const Context& context() const { return ctx_; }
 
   void Reset();
+  // 应用自己处理了的可见字符（例如中文状态下直接输入的数字），用于智能标点
+  void NotePassthrough(char c) { last_char_ = c; }
+  // 换输入框时清掉引号配对、智能标点的状态
+  void ResetPunctState() { last_char_ = 0; single_quote_open_ = double_quote_open_ = false; }
   Config& config() { return config_; }
   void set_ascii_mode(bool v) { ascii_mode_ = v; Reset(); }
   bool ascii_mode() const { return ascii_mode_; }
@@ -135,6 +143,10 @@ class Engine {
   std::vector<Candidate> candidates_;
   int page_index_ = 0;
   int highlighted_ = 0;
+  KeyResult ProcessKeyInner(const KeyEvent& key);
+  bool IsTempPinyin(const std::string& in) const;
+  bool SmartAscii(char c) const;
+  char last_char_ = 0;
   bool single_quote_open_ = false;
   bool double_quote_open_ = false;
   Context ctx_;

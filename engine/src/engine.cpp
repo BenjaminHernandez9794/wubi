@@ -1,5 +1,7 @@
 #include "wubi/engine.h"
 
+#include "special.h"
+
 #include <algorithm>
 #include <unordered_set>
 
@@ -198,6 +200,21 @@ std::vector<Candidate> Engine::PinyinCandidates(const std::string& in) const {
 std::vector<Candidate> Engine::Query(const std::string& in) const {
   std::vector<Candidate> all;
   if (in.empty()) return all;
+  if (config_.shortcuts && in.rfind("zv", 0) == 0) return ZvCandidates(in);
+  if (IsTempPinyin(in)) {
+    // 纯五笔下 z 引导的临时拼音：候选都带五笔编码，消耗长度算上 z
+    std::string rest = in.substr(1);
+    std::vector<Candidate> py;
+    if (!rest.empty() && rest[0] != '\'') py = PinyinCandidates(rest);
+    for (auto& c : py) {
+      c.consumed += 1;
+      if (c.comment.empty() && c.source != CandidateSource::Sentence) {
+        int64_t r = wubi_.ReverseFind(c.text);
+        if (r >= 0) c.comment = std::string(wubi_.Key(static_cast<uint32_t>(r)));
+      }
+    }
+    return py;
+  }
   bool has_sep = in.find('\'') != std::string::npos;
   bool wubi_on = config_.mode != InputMode::Pinyin && !has_sep;
 
@@ -207,8 +224,16 @@ std::vector<Candidate> Engine::Query(const std::string& in) const {
       (c.source == CandidateSource::WubiHint ? hints : exact).push_back(std::move(c));
     }
   }
-  // 顺序：五笔精确 -> 拼音 -> 五笔逐码提示
+  // 顺序：五笔精确 -> 快捷输入 -> 拼音 -> 五笔逐码提示
   all = std::move(exact);
+  if (config_.shortcuts) {
+    auto sc = DateTimeShortcut(in);
+    if (config_.mode == InputMode::Pinyin && !sc.empty()) {
+      auto py = PinyinCandidates(in);
+      if (!py.empty()) all.push_back(py[0]);
+    }
+    all.insert(all.end(), sc.begin(), sc.end());
+  }
   if (PinyinEnabledFor(in)) {
     auto py = PinyinCandidates(in);
     all.insert(all.end(), py.begin(), py.end());
@@ -268,6 +293,7 @@ void Engine::LearnAndTouch(const Candidate& cand, const std::string& phrase, con
   std::string key;
   for (char c : full_input)
     if (c != '\'') key.push_back(c);
+  if (IsTempPinyin(full_input)) key.erase(0, 1);
   std::string code = encoder_ ? encoder_->EncodeWord(phrase) : std::string();
   // 系统码表里已经有这个词就不再记五笔编码
   if (!code.empty()) {
@@ -302,6 +328,11 @@ std::string Engine::AddUserWord(const std::string& text) {
 bool Engine::Select(size_t index, KeyResult* out) {
   if (index >= candidates_.size()) return false;
   Candidate cand = candidates_[index];
+  if (cand.source == CandidateSource::Completion) {
+    input_ = "zv" + cand.comment;
+    Update();
+    return true;
+  }
   if (cand.consumed >= input_.size()) {
     const std::string full_input = history_.empty() ? input_ : history_.front().second;
     LearnAndTouch(cand, pending_ + cand.text, full_input);
@@ -309,10 +340,12 @@ bool Engine::Select(size_t index, KeyResult* out) {
     return true;
   }
   // 拼音分段选择：已选部分暂存，剩余编码继续输入
+  const bool temp = IsTempPinyin(input_);
   history_.push_back({pending_, input_});
   pending_ += cand.text;
   input_ = input_.substr(cand.consumed);
   while (!input_.empty() && input_[0] == '\'') input_.erase(0, 1);
+  if (temp && !input_.empty()) input_.insert(0, 1, 'z');  // 剩余部分仍是临时拼音
   if (input_.empty()) {
     LearnAndTouch(cand, pending_, history_.front().second);
     CommitAll("", out);
@@ -375,6 +408,15 @@ std::string Engine::PunctFor(char c) {
 
 // ---------------------------------------------------------------- 按键
 
+bool Engine::IsTempPinyin(const std::string& in) const {
+  return config_.temp_pinyin && config_.mode == InputMode::Wubi && in.size() >= 2 && in[0] == 'z' &&
+         in[1] != 'v';
+}
+
+bool Engine::SmartAscii(char c) const {
+  return config_.smart_punct && (c == '.' || c == ',' || c == ':') && last_char_ >= '0' && last_char_ <= '9';
+}
+
 static bool IsPunctKey(char c) {
   return std::string(",.?!:;()[]{}<>\\^_~$`\"'").find(c) != std::string::npos;
 }
@@ -395,6 +437,7 @@ bool Engine::WouldHandle(const KeyEvent& key) const {
   if (key.code == KeyEvent::Char) {
     char c = key.ch;
     if (c >= 'a' && c <= 'z') return true;
+    if (SmartAscii(c) && !config_.full_shape) return false;  // 数字后的 . , : 交给应用
     if (config_.full_shape) return c >= 0x21 && c <= 0x7E;
     return config_.chinese_punct && IsPunctKey(c);
   }
@@ -408,6 +451,15 @@ std::string Engine::TakeRawInput() {
 }
 
 KeyResult Engine::ProcessKey(const KeyEvent& key) {
+  KeyResult r = ProcessKeyInner(key);
+  if (r.handled && !r.commit.empty()) {
+    unsigned char last = static_cast<unsigned char>(r.commit.back());
+    last_char_ = last < 0x80 ? static_cast<char>(last) : 0;
+  }
+  return r;
+}
+
+KeyResult Engine::ProcessKeyInner(const KeyEvent& key) {
   KeyResult r;
   if (!wubi_.loaded()) return r;
   if (ascii_mode_) {
@@ -431,10 +483,15 @@ KeyResult Engine::ProcessKey(const KeyEvent& key) {
         MaybeAutoCommit(&r);
         return r;
       }
+      if (SmartAscii(c) && !config_.full_shape) {
+        last_char_ = c;
+        return r;
+      }
       std::string p = PunctFor(c);
       if (!p.empty()) {
         r.handled = true;
         r.commit = p;
+        last_char_ = 0;
       }
     } else if (key.code == KeyEvent::Space && config_.full_shape) {
       r.handled = true;
@@ -497,8 +554,17 @@ KeyResult Engine::ProcessKey(const KeyEvent& key) {
       break;
     case KeyEvent::Char: {
       char c = key.ch;
+      if (config_.shortcuts && input_.rfind("zv", 0) == 0 && ((c >= '0' && c <= '9') || c == '.')) {
+        bool numeric = input_.size() == 2 || (input_[2] >= '0' && input_[2] <= '9') || input_[2] == '.';
+        if (numeric && (c != '.' || input_.find('.') == std::string::npos)) {
+          input_.push_back(c);  // zv 后的数字是输入，不是选词
+          Update();
+          break;
+        }
+      }
       if (IsLower(c)) {
-        const bool plain = pending_.empty() && input_.find('\'') == std::string::npos;
+        const bool plain = pending_.empty() && input_.find('\'') == std::string::npos &&
+                           !IsTempPinyin(input_ + c) && input_.rfind("zv", 0) != 0;
         if (config_.mode != InputMode::Pinyin && plain && input_.size() == 4) {
           bool pinyinish = config_.mode == InputMode::Mixed && pinyin_->IsPlausible(input_ + c);
           if (!pinyinish) {
@@ -518,7 +584,7 @@ KeyResult Engine::ProcessKey(const KeyEvent& key) {
         MaybeAutoCommit(&r);
         break;
       }
-      if (c == '\'' && config_.mode != InputMode::Wubi) {
+      if (c == '\'' && (config_.mode != InputMode::Wubi || IsTempPinyin(input_))) {
         if (!input_.empty() && input_.back() != '\'') {  // 拼音分隔符
           input_.push_back(c);
           Update();

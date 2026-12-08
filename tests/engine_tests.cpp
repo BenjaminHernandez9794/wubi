@@ -181,6 +181,59 @@ int main(int argc, char** argv) {
   CHECK(!e.WouldHandle(KeyEvent::Of('a')));
   e.set_ascii_mode(false);
 
+  // ---- 第二批：临时拼音 / 智能标点 / 快捷输入 ----
+  {
+    Engine t;
+    CHECK(t.Load(dir, nullptr));
+    t.config().mode = InputMode::Wubi;
+    t.config().adaptive_pinyin = false;
+    // z 临时拼音：候选带五笔编码
+    auto c = t.Query("zwo");
+    CHECK(!c.empty());
+    CHECK_EQ(c[0].text, std::string("我"));
+    CHECK_EQ(c[0].comment, std::string("trnt"));
+    CHECK_EQ(Type(t, "zwo<sp>"), std::string("我"));
+    CHECK_EQ(Type(t, "znihao<sp>"), std::string("你好"));       // 超过四码也不顶字
+    // 分段：zzhongguoren 选“中国”后剩余仍是拼音
+    Type(t, "zzhongguoren");
+    CHECK_EQ(t.context().page[0].text, std::string("中国人"));
+    CHECK_EQ(Type(t, "<sp>"), std::string("中国人"));
+    // 智能标点：数字后的 . 交给应用
+    t.NotePassthrough('3');
+    CHECK(!t.WouldHandle(KeyEvent::Of('.')));
+    t.NotePassthrough('.');
+    t.NotePassthrough('1');
+    t.Reset();
+    t.ResetPunctState();
+    CHECK(t.WouldHandle(KeyEvent::Of('.')));
+    CHECK_EQ(Type(t, "."), std::string("。"));
+    CHECK_EQ(Type(t, "ggtt,"), std::string("五笔，"));
+    // 快捷输入
+    auto rq = t.Query("rq");
+    bool has_date = false;
+    for (auto& x : rq) has_date = has_date || x.text.find("年") != std::string::npos;
+    CHECK(has_date);
+    auto xq = t.Query("xq");
+    bool has_week = false;
+    for (auto& x : xq) has_week = has_week || x.text.rfind("星期", 0) == 0;
+    CHECK(has_week);
+    // zv 数字
+    auto n = t.Query("zv1234.5");
+    CHECK_EQ(n[0].text, std::string("一千二百三十四点五"));
+    CHECK_EQ(n[1].text, std::string("壹仟贰佰叁拾肆元伍角"));
+    CHECK_EQ(n[2].text, std::string("1,234.5"));
+    CHECK_EQ(Type(t, "zv100010<sp>"), std::string("十万零一十"));
+    CHECK_EQ(Type(t, "zv2005.06<sp>"), std::string("二千零五点零六"));
+    CHECK_EQ(t.Query("zv100")[1].text, std::string("壹佰元整"));
+    // zv 符号：类别补全
+    CHECK(!t.Query("zv").empty());
+    Type(t, "zvj");
+    CHECK(t.composing());
+    Type(t, "1");                                              // 选中“箭头”类别：补全为 zvjt
+    CHECK_EQ(t.context().input, std::string("zvjt"));
+    CHECK_EQ(Type(t, "3"), std::string("→"));
+  }
+
   // ---- 用户词库 ----
   {
     Engine u;

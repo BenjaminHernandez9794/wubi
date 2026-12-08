@@ -33,7 +33,7 @@ enum Ctl {
   kTab = 100,
   kMode, kCharset, kPageSize,
   kAutoCommit, kFifth, kEmptyClear, kPrefixHints, kPinyinHint, kCommaPaging, kPunct, kFullShape,
-  kLearn, kAdaptivePinyin, kAdaptiveWubi,
+  kLearn, kAdaptivePinyin, kAdaptiveWubi, kTempPinyin, kSmartPunct, kShortcuts, kScope, kScopeUrl,
   kVertical, kTheme, kFontSize, kStatusBar, kSwitchHint,
   kList, kNewWord, kAdd, kDelete, kImport, kExport, kClear, kCountLabel,
   kOk, kCancel, kApply, kDefaults,
@@ -113,6 +113,11 @@ void LoadToUi(const Settings& s) {
   SetCheck(kLearn, s.learn_words);
   SetCheck(kAdaptivePinyin, s.adaptive_pinyin);
   SetCheck(kAdaptiveWubi, s.adaptive_wubi);
+  SetCheck(kTempPinyin, s.temp_pinyin);
+  SetCheck(kSmartPunct, s.smart_punct);
+  SetCheck(kShortcuts, s.shortcuts);
+  SetCheck(kScope, s.scope_ascii);
+  SetCheck(kScopeUrl, s.scope_ascii_url);
   SetSel(kVertical, s.vertical ? 1 : 0);
   SetSel(kTheme, s.theme);
   int fi = 2;
@@ -139,6 +144,11 @@ void SaveFromUi() {
   s.learn_words = GetCheck(kLearn);
   s.adaptive_pinyin = GetCheck(kAdaptivePinyin);
   s.adaptive_wubi = GetCheck(kAdaptiveWubi);
+  s.temp_pinyin = GetCheck(kTempPinyin);
+  s.smart_punct = GetCheck(kSmartPunct);
+  s.shortcuts = GetCheck(kShortcuts);
+  s.scope_ascii = GetCheck(kScope);
+  s.scope_ascii_url = GetCheck(kScopeUrl);
   s.vertical = GetSel(kVertical) == 1;
   s.theme = std::max(0, GetSel(kTheme));
   s.font_size = kFontSizes[std::clamp(GetSel(kFontSize), 0, 6)];
@@ -289,13 +299,18 @@ void BuildUi() {
   Check(0, kEmptyClear, L"纯五笔时四码空码自动清空", x, y); y += 30;
   Check(0, kPrefixHints, L"逐码提示后续编码", x, y); y += 30;
   Check(0, kPinyinHint, L"拼音候选后显示五笔编码", x, y); y += 30;
-  Check(0, kCommaPaging, L"用 , . 翻页", x, y);
+  Check(0, kCommaPaging, L"用 , . 翻页", x, y); y += 30;
+  Check(0, kTempPinyin, L"纯五笔下按 z 临时打拼音", x, y); y += 30;
+  Check(0, kShortcuts, L"快捷输入（rq 日期、sj 时间、zv 符号）", x, y);
   y = y0;
   Check(0, kPunct, L"默认中文标点", x + 330, y); y += 30;
   Check(0, kFullShape, L"默认全角", x + 330, y); y += 30;
   Check(0, kLearn, L"自动造词（拼音整句、分段选词）", x + 330, y); y += 30;
   Check(0, kAdaptivePinyin, L"拼音候选按使用次数调整顺序", x + 330, y); y += 30;
-  Check(0, kAdaptiveWubi, L"五笔候选按使用次数调整顺序", x + 330, y);
+  Check(0, kAdaptiveWubi, L"五笔候选按使用次数调整顺序", x + 330, y); y += 30;
+  Check(0, kSmartPunct, L"数字后的 . , : 保持英文", x + 330, y); y += 30;
+  Check(0, kScope, L"密码、邮箱、数字框自动用英文", x + 330, y); y += 30;
+  Check(0, kScopeUrl, L"网址栏也自动用英文", x + 330, y);
 
   // 外观
   x = 36; y = 56;
@@ -344,6 +359,8 @@ void BuildUi() {
        L"  Ctrl+.　　　　　 中文/英文标点\r\n"
        L"  Ctrl+Shift+1/2/3　纯五笔 / 混输 / 纯拼音\r\n"
        L"  - =、↑↓、PgUp/PgDn　翻页；; ' 选第二、三个候选\r\n\r\n"
+       L"快捷输入：z+拼音（纯五笔下临时拼音）　rq 日期　sj 时间　xq 星期\r\n"
+       L"　　　　　zv 符号类别（jt 箭头、sx 数学、xh 序号…）　zv+数字 中文数字/大写金额\r\n\r\n"
        L"码表：极点五笔（MIT）；拼音词库：rime pinyin_simp（Apache-2.0）\r\n"
        L"项目主页：github.com/BenjaminHernandez9794/wubi",
        SS_LEFT, 36, 60, 620, 400, 0);

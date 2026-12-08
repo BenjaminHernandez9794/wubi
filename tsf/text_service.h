@@ -123,7 +123,8 @@ class TextService : public ITfTextInputProcessorEx,
   bool user_ascii_ = false;         // 用户自己选的中英状态（Shift / 托盘），切换输入框时恢复
   HWND doc_hwnd_ = nullptr;         // 当前文档所在窗口，候选窗挂在它下面
   void RestoreUserAscii();
-  void CheckSettings();                 // 设置程序改过注册表后重新读取
+  void CheckSettings();
+  void CheckInputScope(ITfDocumentMgr* focus);  // 密码/邮箱/数字框等自动切英文                 // 设置程序改过注册表后重新读取
   void UpdateStatus();                  // 刷新悬浮状态条
   void ShowSwitchHint(const std::wstring& text);
   void OnStatusAction(int action, POINT pt);

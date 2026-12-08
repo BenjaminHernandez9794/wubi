@@ -1,5 +1,6 @@
 #include "text_service.h"
 
+#include <inputscope.h>
 #include <shellapi.h>
 
 #include "display_attribute.h"
@@ -241,6 +242,55 @@ STDMETHODIMP TextService::OnChange(REFGUID guid) {
   return S_OK;
 }
 
+void TextService::CheckInputScope(ITfDocumentMgr* focus) {
+  if (!settings_.scope_ascii || !focus) return;
+  ComPtr<ITfContext> ctx;
+  if (FAILED(focus->GetTop(ctx.Put())) || !ctx) return;
+  ComPtr<TextService> self(this);
+  const bool include_url = settings_.scope_ascii_url;
+  EditSession::Run(ctx.Get(), client_id_, TF_ES_ASYNCDONTCARE | TF_ES_READ,
+                   [this, self, ctx, include_url](TfEditCookie ec) {
+    if (!thread_mgr_) return S_OK;
+    ComPtr<ITfProperty> prop;
+    ComPtr<ITfRange> range;
+    if (FAILED(ctx->GetProperty(kPropInputScope, prop.Put())) || !prop ||
+        FAILED(ctx->GetStart(ec, range.Put())) || !range)
+      return S_OK;
+    VARIANT v;
+    VariantInit(&v);
+    bool ascii = false;
+    if (SUCCEEDED(prop->GetValue(ec, range.Get(), &v)) && v.vt == VT_UNKNOWN && v.punkVal) {
+      ITfInputScope* is = nullptr;
+      if (SUCCEEDED(v.punkVal->QueryInterface(__uuidof(ITfInputScope), reinterpret_cast<void**>(&is))) && is) {
+        InputScope* scopes = nullptr;
+        UINT n = 0;
+        if (SUCCEEDED(is->GetInputScopes(&scopes, &n)) && scopes) {
+          for (UINT i = 0; i < n; ++i) {
+            int s = static_cast<int>(scopes[i]);
+            if (s == IS_PASSWORD || s == IS_EMAIL_USERNAME || s == IS_EMAIL_SMTPEMAILADDRESS ||
+                s == IS_LOGINNAME || s == IS_DIGITS || s == IS_NUMBER || s == IS_ALPHANUMERIC_HALFWIDTH ||
+                s == IS_FILE_FULLFILEPATH || s == IS_FILE_FILENAME || (s >= 32 && s <= 35) ||
+                (include_url && s == IS_URL))
+              ascii = true;
+          }
+          CoTaskMemFree(scopes);
+        }
+        is->Release();
+      }
+    }
+    VariantClear(&v);
+    if (ascii && !engine_.ascii_mode()) {
+      // 临时切英文，不改用户自己的选择；换到普通输入框会恢复
+      engine_.set_ascii_mode(true);
+      SetOpenClose(false);
+      candidates_.Hide();
+      if (langbar_) langbar_->Refresh();
+      UpdateStatus();
+    }
+    return S_OK;
+  });
+}
+
 void TextService::RestoreUserAscii() {
   if (engine_.ascii_mode() != user_ascii_) {
     engine_.set_ascii_mode(user_ascii_);
@@ -409,9 +459,13 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   doc_hwnd_ = nullptr;
   focused_ = focus != nullptr;
   CheckSettings();
+  engine_.ResetPunctState();
   UpdateStatus();
   // 有的应用（如 Edge 地址栏）会把系统中英开关关掉，换到别的输入框后恢复用户自己的选择
-  if (focus) RestoreUserAscii();
+  if (focus) {
+    RestoreUserAscii();
+    CheckInputScope(focus);
+  }
   return S_OK;
 }
 
@@ -508,6 +562,18 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext*, WPARAM wp, LPARAM lp, BOOL*
   shift_pending_ = false;
   if (!engine_.composing()) CheckSettings();
   *eaten = PlanKey(wp, lp).action != KeyAction::None;
+  if (!*eaten && engine_loaded_ && wp != VK_CONTROL && wp != VK_MENU && wp != VK_LWIN && wp != VK_RWIN &&
+      wp != VK_CAPITAL) {
+    // 交给应用的键：记下字符，供智能标点判断（例如 3.14 里的点）
+    BYTE state[256];
+    wchar_t buf[4] = {};
+    char ch = 0;
+    if (!KeyDown(VK_CONTROL) && !KeyDown(VK_MENU) && GetKeyboardState(state) &&
+        ToUnicode(static_cast<UINT>(wp), (static_cast<UINT>(lp) >> 16) & 0xFF, state, buf, 4, 0x4) == 1 &&
+        buf[0] >= 0x20 && buf[0] < 0x7F)
+      ch = static_cast<char>(buf[0]);
+    engine_.NotePassthrough(ch);
+  }
   return S_OK;
 }
 

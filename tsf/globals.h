@@ -35,6 +35,7 @@ extern const GUID kTfcatTipcapSystraySupport;
 extern const GUID kLbiInputMode;
 extern const GUID kCompartmentKeyboardOpenClose;
 extern const GUID kPropAttribute;
+extern const GUID kPropInputScope;              // GUID_PROP_INPUTSCOPE
 
 constexpr LANGID kLangId = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
 constexpr wchar_t kDisplayName[] = L"五笔拼音混输";

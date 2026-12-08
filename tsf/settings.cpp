@@ -55,6 +55,11 @@ void Settings::Load() {
   adaptive_wubi = ReadBool(key, L"AdaptiveWubi", adaptive_wubi);
   show_status_bar = ReadBool(key, L"ShowStatusBar", show_status_bar);
   switch_hint = ReadBool(key, L"SwitchHint", switch_hint);
+  scope_ascii = ReadBool(key, L"ScopeAscii", scope_ascii);
+  scope_ascii_url = ReadBool(key, L"ScopeAsciiUrl", scope_ascii_url);
+  temp_pinyin = ReadBool(key, L"TempPinyin", temp_pinyin);
+  smart_punct = ReadBool(key, L"SmartPunct", smart_punct);
+  shortcuts = ReadBool(key, L"Shortcuts", shortcuts);
   status_x = static_cast<int>(ReadDword(key, L"StatusX", static_cast<DWORD>(status_x)));
   status_y = static_cast<int>(ReadDword(key, L"StatusY", static_cast<DWORD>(status_y)));
   RegCloseKey(key);
@@ -84,6 +89,11 @@ void Settings::Save() const {
   WriteDword(key, L"AdaptiveWubi", adaptive_wubi);
   WriteDword(key, L"ShowStatusBar", show_status_bar);
   WriteDword(key, L"SwitchHint", switch_hint);
+  WriteDword(key, L"ScopeAscii", scope_ascii);
+  WriteDword(key, L"ScopeAsciiUrl", scope_ascii_url);
+  WriteDword(key, L"TempPinyin", temp_pinyin);
+  WriteDword(key, L"SmartPunct", smart_punct);
+  WriteDword(key, L"Shortcuts", shortcuts);
   RegCloseKey(key);
 }
 
@@ -112,6 +122,9 @@ void Settings::ApplyTo(wubi::Config* c) const {
   c->learn_words = learn_words;
   c->adaptive_pinyin = adaptive_pinyin;
   c->adaptive_wubi = adaptive_wubi;
+  c->temp_pinyin = temp_pinyin;
+  c->smart_punct = smart_punct;
+  c->shortcuts = shortcuts;
 }
 
 ULONGLONG SettingsStamp() {

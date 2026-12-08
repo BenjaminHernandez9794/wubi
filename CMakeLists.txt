@@ -20,6 +20,7 @@ add_library(wubi_engine STATIC
   engine/src/encoder.cpp
   engine/src/engine.cpp
   engine/src/user_dict.cpp
+  engine/src/special.cpp
 )
 target_include_directories(wubi_engine PUBLIC engine/include PRIVATE engine/src)
 
@@ -83,6 +84,9 @@ if(WIN32)
   target_link_libraries(wubi_settings PRIVATE wubi_engine comctl32 comdlg32 shell32 ole32 user32 gdi32 advapi32)
   if(MINGW)
     target_link_options(wubi_settings PRIVATE -municode -static -static-libgcc -static-libstdc++)
+  endif()
+  if(MSVC)
+    target_link_options(wubi_settings PRIVATE /MANIFEST:NO)  # 用 wubi_settings.rc 里的清单
   endif()
   if(MINGW)
     target_link_options(wubi_tsf PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
