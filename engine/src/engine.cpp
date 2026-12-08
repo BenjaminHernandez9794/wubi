@@ -1,0 +1,447 @@
+#include "wubi/engine.h"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace wubi {
+
+namespace {
+
+std::string EncodeUtf8(uint32_t cp) {
+  std::string s;
+  if (cp < 0x80) {
+    s.push_back(static_cast<char>(cp));
+  } else if (cp < 0x800) {
+    s.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+    s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else if (cp < 0x10000) {
+    s.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+    s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else {
+    s.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+    s.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+    s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  }
+  return s;
+}
+
+bool IsLower(char c) { return c >= 'a' && c <= 'z'; }
+
+bool WildcardMatch(std::string_view pattern, std::string_view key) {
+  if (pattern.size() != key.size()) return false;
+  for (size_t i = 0; i < key.size(); ++i)
+    if (pattern[i] != 'z' && pattern[i] != key[i]) return false;
+  return true;
+}
+
+}  // namespace
+
+Engine::Engine() = default;
+Engine::~Engine() = default;
+
+bool Engine::Load(const std::string& data_dir, std::string* error) {
+  std::string dir = data_dir;
+  if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+  if (!wubi_.Load(dir + "wubi86.bin", error)) return false;
+  if (!pinyin_dict_.Load(dir + "pinyin.bin", error)) return false;
+  if (wubi_.kind() != DictKind::Wubi || pinyin_dict_.kind() != DictKind::Pinyin) {
+    if (error) *error = "dictionary kind mismatch";
+    return false;
+  }
+  pinyin_ = std::make_unique<Pinyin>(&pinyin_dict_);
+  encoder_ = std::make_unique<WubiEncoder>(&wubi_);
+  Reset();
+  return true;
+}
+
+void Engine::Reset() {
+  input_.clear();
+  pending_.clear();
+  history_.clear();
+  candidates_.clear();
+  page_index_ = 0;
+  highlighted_ = 0;
+  BuildContext();
+}
+
+// ---------------------------------------------------------------- 候选生成
+
+size_t Engine::ExactWubiCount(const std::string& in) const {
+  auto range = wubi_.EqualRange(in);
+  size_t n = 0;
+  for (uint32_t r = range.first; r < range.second; ++r)
+    if (wubi_.CharsetOf(r) <= config_.charset) ++n;
+  return n;
+}
+
+std::vector<Candidate> Engine::WubiCandidates(const std::string& in, bool with_hints) const {
+  std::vector<Candidate> out;
+  if (in.empty() || in.size() > 4) return out;
+  for (char c : in)
+    if (!IsLower(c)) return out;
+
+  size_t z = in.find('z');
+  if (z != std::string::npos) {
+    if (in == "z") return out;  // 单独的 z 留给拼音/学习键
+    // z 万能键：z 代替任意一码
+    auto range = wubi_.PrefixRange(std::string_view(in).substr(0, z));
+    for (uint32_t r = range.first; r < range.second && out.size() < 60; ++r) {
+      std::string_view key = wubi_.Key(r);
+      if (wubi_.CharsetOf(r) > config_.charset || !WildcardMatch(in, key)) continue;
+      out.push_back({std::string(wubi_.Text(r)), std::string(key), CandidateSource::Wubi, in.size()});
+    }
+    return out;
+  }
+
+  auto range = wubi_.EqualRange(in);
+  for (uint32_t r = range.first; r < range.second; ++r) {
+    if (wubi_.CharsetOf(r) > config_.charset) continue;
+    out.push_back({std::string(wubi_.Text(r)), "", CandidateSource::Wubi, in.size()});
+  }
+
+  if (with_hints && config_.prefix_hints && in.size() < 4 && config_.max_prefix_hints > 0) {
+    auto pr = wubi_.PrefixRange(in);
+    std::vector<uint32_t> hints;
+    for (uint32_t r = pr.first; r < pr.second; ++r)
+      if (wubi_.Key(r).size() > in.size() && wubi_.CharsetOf(r) <= config_.charset) hints.push_back(r);
+    // 先显示多一码的，再显示多两码的；同长度保持码表顺序
+    std::stable_sort(hints.begin(), hints.end(), [this](uint32_t a, uint32_t b) {
+      return wubi_.Key(a).size() < wubi_.Key(b).size();
+    });
+    const size_t limit = out.size() + static_cast<size_t>(config_.max_prefix_hints);
+    for (uint32_t r : hints) {
+      if (out.size() >= limit) break;
+      out.push_back({std::string(wubi_.Text(r)), std::string(wubi_.Key(r).substr(in.size())),
+                     CandidateSource::WubiHint, in.size()});
+    }
+  }
+  return out;
+}
+
+bool Engine::PinyinEnabledFor(const std::string& in) const {
+  switch (config_.mode) {
+    case InputMode::Wubi: return false;
+    case InputMode::Pinyin: return true;
+    case InputMode::Mixed:
+      // 混输：至少两码，且能切成“完整音节 + 可选的末尾音节前缀”才查拼音，
+      // 避免 khlg 这类纯五笔编码混进一堆简拼候选
+      // 超过四码一定不是五笔，直接按拼音（允许有简拼/错拼，仍能出整句）
+      return in.size() > 4 || in.find('\'') != std::string::npos ||
+             (in.size() >= 2 && pinyin_->IsPlausible(in));
+  }
+  return false;
+}
+
+std::vector<Candidate> Engine::PinyinCandidates(const std::string& in) const {
+  std::vector<Candidate> out;
+  auto res = pinyin_->Lookup(in, config_.charset);
+  auto hint = [this](std::string_view text) -> std::string {
+    if (!config_.pinyin_wubi_hint || config_.mode == InputMode::Pinyin) return {};
+    int64_t r = wubi_.ReverseFind(text);
+    return r < 0 ? std::string() : std::string(wubi_.Key(static_cast<uint32_t>(r)));
+  };
+  // 有整串词时整句不出现；整句放在部分匹配之前
+  size_t insert_sentence_at = 0;
+  for (const auto& w : res.words) {
+    if (w.consumed >= in.size()) ++insert_sentence_at;
+  }
+  for (size_t i = 0; i < res.words.size(); ++i) {
+    if (i == insert_sentence_at && !res.sentence.empty())
+      out.push_back({res.sentence, "", CandidateSource::Sentence, in.size()});
+    std::string text(pinyin_dict_.Text(res.words[i].record));
+    out.push_back({text, hint(text), CandidateSource::Pinyin, res.words[i].consumed});
+  }
+  if (res.words.size() == insert_sentence_at && !res.sentence.empty())
+    out.push_back({res.sentence, "", CandidateSource::Sentence, in.size()});
+  return out;
+}
+
+std::vector<Candidate> Engine::Query(const std::string& in) const {
+  std::vector<Candidate> all;
+  if (in.empty()) return all;
+  bool has_sep = in.find('\'') != std::string::npos;
+  bool wubi_on = config_.mode != InputMode::Pinyin && !has_sep;
+
+  std::vector<Candidate> exact, hints;
+  if (wubi_on) {
+    for (auto& c : WubiCandidates(in, true)) {
+      (c.source == CandidateSource::WubiHint ? hints : exact).push_back(std::move(c));
+    }
+  }
+  // 顺序：五笔精确 -> 拼音 -> 五笔逐码提示
+  all = std::move(exact);
+  if (PinyinEnabledFor(in)) {
+    auto py = PinyinCandidates(in);
+    all.insert(all.end(), py.begin(), py.end());
+  }
+  all.insert(all.end(), hints.begin(), hints.end());
+
+  // 同一文字只保留第一次出现（五笔码位优先）
+  std::unordered_set<std::string> seen;
+  std::vector<Candidate> out;
+  out.reserve(all.size());
+  for (auto& c : all) {
+    if (seen.insert(c.text).second) out.push_back(std::move(c));
+  }
+  return out;
+}
+
+void Engine::Update() {
+  candidates_ = Query(input_);
+  page_index_ = 0;
+  highlighted_ = 0;
+  if (config_.mode == InputMode::Wubi && config_.empty_code_clear && input_.size() >= 4 &&
+      candidates_.empty() && pending_.empty()) {
+    input_.clear();  // 四码空码自动清屏
+  }
+  BuildContext();
+}
+
+void Engine::BuildContext() {
+  ctx_ = Context();
+  ctx_.composing = !input_.empty() || !pending_.empty();
+  ctx_.input = input_;
+  ctx_.preedit = pending_ + input_;
+  int ps = std::max(1, std::min(9, config_.page_size));
+  int total = static_cast<int>(candidates_.size());
+  int pages = (total + ps - 1) / ps;
+  if (page_index_ >= pages) page_index_ = std::max(0, pages - 1);
+  int start = page_index_ * ps;
+  for (int i = start; i < std::min(total, start + ps); ++i) ctx_.page.push_back(candidates_[i]);
+  if (highlighted_ >= static_cast<int>(ctx_.page.size())) highlighted_ = 0;
+  ctx_.page_index = page_index_;
+  ctx_.highlighted = highlighted_;
+  ctx_.has_prev = page_index_ > 0;
+  ctx_.has_next = start + ps < total;
+}
+
+// ---------------------------------------------------------------- 上屏
+
+void Engine::CommitAll(const std::string& text, KeyResult* out) {
+  out->commit += pending_ + text;
+  Reset();
+}
+
+bool Engine::Select(size_t index, KeyResult* out) {
+  if (index >= candidates_.size()) return false;
+  Candidate cand = candidates_[index];
+  if (cand.consumed >= input_.size()) {
+    CommitAll(cand.text, out);
+    return true;
+  }
+  // 拼音分段选择：已选部分暂存，剩余编码继续输入
+  history_.push_back({pending_, input_});
+  pending_ += cand.text;
+  input_ = input_.substr(cand.consumed);
+  while (!input_.empty() && input_[0] == '\'') input_.erase(0, 1);
+  if (input_.empty()) {
+    CommitAll("", out);
+  } else {
+    Update();
+  }
+  return true;
+}
+
+void Engine::MaybeAutoCommit(KeyResult* out) {
+  if (!config_.auto_commit_unique || config_.mode == InputMode::Pinyin) return;
+  if (input_.size() != 4 || !pending_.empty()) return;
+  if (input_.find('z') != std::string::npos) return;
+  if (ExactWubiCount(input_) != 1) return;
+  for (const auto& c : candidates_)
+    if (c.source == CandidateSource::Pinyin || c.source == CandidateSource::Sentence) return;
+  if (!candidates_.empty() && candidates_[0].source == CandidateSource::Wubi)
+    CommitAll(candidates_[0].text, out);
+}
+
+std::string Engine::FullShape(char c) const {
+  if (c == ' ') return EncodeUtf8(0x3000);
+  if (c >= 0x21 && c <= 0x7E) return EncodeUtf8(0xFF01 + (c - 0x21));
+  return {};
+}
+
+std::string Engine::PunctFor(char c) {
+  if (!config_.chinese_punct) return config_.full_shape ? FullShape(c) : std::string();
+  switch (c) {
+    case ',': return "，";
+    case '.': return "。";
+    case '?': return "？";
+    case '!': return "！";
+    case ':': return "：";
+    case ';': return "；";
+    case '(': return "（";
+    case ')': return "）";
+    case '[': return "【";
+    case ']': return "】";
+    case '{': return "｛";
+    case '}': return "｝";
+    case '<': return "《";
+    case '>': return "》";
+    case '\\': return "、";
+    case '^': return "……";
+    case '_': return "——";
+    case '~': return "～";
+    case '$': return "￥";
+    case '`': return "·";
+    case '"':
+      double_quote_open_ = !double_quote_open_;
+      return double_quote_open_ ? "“" : "”";
+    case '\'':
+      single_quote_open_ = !single_quote_open_;
+      return single_quote_open_ ? "‘" : "’";
+    default:
+      return config_.full_shape ? FullShape(c) : std::string();
+  }
+}
+
+// ---------------------------------------------------------------- 按键
+
+KeyResult Engine::ProcessKey(const KeyEvent& key) {
+  KeyResult r;
+  if (ascii_mode_ || !wubi_.loaded()) return r;
+  const bool composing = !input_.empty() || !pending_.empty();
+
+  if (key.ctrl || key.alt) return r;  // 组合键交给应用（前端可在此之前处理自己的快捷键）
+
+  if (!composing) {
+    if (key.code == KeyEvent::Char) {
+      char c = key.ch;
+      if (IsLower(c)) {
+        r.handled = true;
+        input_.push_back(c);
+        Update();
+        MaybeAutoCommit(&r);
+        return r;
+      }
+      std::string p = PunctFor(c);
+      if (!p.empty()) {
+        r.handled = true;
+        r.commit = p;
+      }
+    } else if (key.code == KeyEvent::Space && config_.full_shape) {
+      r.handled = true;
+      r.commit = FullShape(' ');
+    }
+    return r;
+  }
+
+  r.handled = true;
+  const int ps = std::max(1, std::min(9, config_.page_size));
+  const size_t page_start = static_cast<size_t>(page_index_) * ps;
+
+  switch (key.code) {
+    case KeyEvent::Space:
+      if (candidates_.empty()) CommitAll("", &r);  // 空码：丢弃编码
+      else Select(page_start + highlighted_, &r);
+      break;
+    case KeyEvent::Enter:
+      CommitAll(input_, &r);  // 回车上屏原始编码
+      break;
+    case KeyEvent::Escape:
+      Reset();
+      break;
+    case KeyEvent::Backspace:
+      if (!input_.empty()) {
+        input_.pop_back();
+        if (input_.empty() && !history_.empty()) {
+          pending_ = history_.back().first;
+          input_ = history_.back().second;
+          history_.pop_back();
+        }
+        if (input_.empty() && pending_.empty()) Reset();
+        else Update();
+      } else if (!history_.empty()) {
+        pending_ = history_.back().first;
+        input_ = history_.back().second;
+        history_.pop_back();
+        Update();
+      } else {
+        Reset();
+      }
+      break;
+    case KeyEvent::Up:
+      if (highlighted_ > 0) --highlighted_;
+      else if (page_index_ > 0) { --page_index_; highlighted_ = ps - 1; }
+      BuildContext();
+      break;
+    case KeyEvent::Down:
+      if (highlighted_ + 1 < static_cast<int>(ctx_.page.size())) ++highlighted_;
+      else if (ctx_.has_next) { ++page_index_; highlighted_ = 0; }
+      BuildContext();
+      break;
+    case KeyEvent::PageUp:
+      if (page_index_ > 0) { --page_index_; highlighted_ = 0; }
+      BuildContext();
+      break;
+    case KeyEvent::PageDown:
+      if (ctx_.has_next) { ++page_index_; highlighted_ = 0; }
+      BuildContext();
+      break;
+    case KeyEvent::Char: {
+      char c = key.ch;
+      if (IsLower(c)) {
+        const bool plain = pending_.empty() && input_.find('\'') == std::string::npos;
+        if (config_.mode != InputMode::Pinyin && plain && input_.size() == 4) {
+          bool pinyinish = config_.mode == InputMode::Mixed && pinyin_->IsPlausible(input_ + c);
+          if (!pinyinish) {
+            if (!config_.fifth_code_commit) break;  // 不顶字：忽略第五码
+            // 五码顶字：首个五笔候选上屏，新码开始下一个字
+            auto exact = WubiCandidates(input_, false);
+            std::string top = exact.empty() ? std::string() : exact[0].text;
+            CommitAll(top, &r);
+            input_.push_back(c);
+            Update();
+            MaybeAutoCommit(&r);
+            break;
+          }
+        }
+        input_.push_back(c);
+        Update();
+        MaybeAutoCommit(&r);
+        break;
+      }
+      if (c == '\'' && config_.mode != InputMode::Wubi) {
+        if (!input_.empty() && input_.back() != '\'') {  // 拼音分隔符
+          input_.push_back(c);
+          Update();
+        }
+        break;
+      }
+      if (c == ';') { Select(page_start + 1, &r); break; }
+      if (c == '\'') { Select(page_start + 2, &r); break; }
+      if (c >= '1' && c <= '9') {
+        int k = c - '1';
+        if (k < static_cast<int>(ctx_.page.size())) Select(page_start + k, &r);
+        break;
+      }
+      const bool paging_punct = config_.comma_period_paging && (c == ',' || c == '.');
+      if (c == '-' || (paging_punct && c == ',')) {
+        if (page_index_ > 0) { --page_index_; highlighted_ = 0; }
+        BuildContext();
+        break;
+      }
+      if (c == '=' || (paging_punct && c == '.')) {
+        if (ctx_.has_next) { ++page_index_; highlighted_ = 0; }
+        BuildContext();
+        break;
+      }
+      // 其他可见字符：首选上屏，再输出该字符（中文标点或原字符）
+      std::string text;
+      if (!candidates_.empty()) {
+        const Candidate& top = candidates_[0];
+        text = top.text;
+        if (top.consumed < input_.size()) text += input_.substr(top.consumed);
+      } else {
+        text = input_;
+      }
+      CommitAll(text, &r);
+      std::string p = PunctFor(c);
+      r.commit += p.empty() ? std::string(1, c) : p;
+      break;
+    }
+  }
+  return r;
+}
+
+}  // namespace wubi

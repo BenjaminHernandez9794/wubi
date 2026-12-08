@@ -1,0 +1,121 @@
+// 输入引擎：按键 -> 组字串 / 候选 / 上屏文本。与 Windows 无关，TSF 前端只负责转发按键和显示。
+#pragma once
+
+#include <memory>
+#include <utility>
+#include <string>
+#include <vector>
+
+#include "wubi/dict.h"
+#include "wubi/encoder.h"
+#include "wubi/pinyin.h"
+
+namespace wubi {
+
+enum class InputMode { Wubi, Mixed, Pinyin };
+
+struct Config {
+  InputMode mode = InputMode::Mixed;
+  int page_size = 5;                 // 每页候选数 1-9
+  Charset charset = Charset::Gbk;    // 候选字符集过滤
+  bool auto_commit_unique = true;    // 四码唯一自动上屏
+  bool fifth_code_commit = true;     // 五码顶字（混输时只在输入不像拼音时顶字）
+  bool empty_code_clear = false;     // 纯五笔：四码空码自动清屏
+  bool prefix_hints = true;          // 逐码提示（显示后续编码）
+  int max_prefix_hints = 10;
+  bool pinyin_wubi_hint = true;      // 拼音候选后显示五笔编码
+  bool comma_period_paging = false;  // , . 翻页（默认关：组字时打 , . 直接首选上屏并输出标点）
+  bool chinese_punct = true;         // 中文标点
+  bool full_shape = false;           // 全角
+};
+
+enum class CandidateSource { Wubi, WubiHint, Pinyin, Sentence };
+
+struct Candidate {
+  std::string text;
+  std::string comment;               // 逐码提示的剩余编码 / 拼音候选的五笔编码
+  CandidateSource source = CandidateSource::Wubi;
+  size_t consumed = 0;               // 选中后消耗的输入长度
+};
+
+struct KeyEvent {
+  enum Code { Char, Space, Enter, Backspace, Escape, Up, Down, PageUp, PageDown };
+  Code code = Char;
+  char ch = 0;                       // Code == Char 时的 ASCII 字符（已含 Shift 结果）
+  bool ctrl = false;
+  bool alt = false;
+
+  static KeyEvent Of(char c) { KeyEvent k; k.ch = c; return k; }
+  static KeyEvent Special(Code c) { KeyEvent k; k.code = c; return k; }
+};
+
+struct KeyResult {
+  bool handled = false;              // false：交给应用程序处理
+  std::string commit;                // 需要上屏的文本（UTF-8）
+};
+
+struct Context {
+  bool composing = false;
+  std::string preedit;               // 已选未上屏的文字 + 当前编码
+  std::string input;                 // 当前编码
+  std::vector<Candidate> page;       // 当前页候选
+  int page_index = 0;
+  int highlighted = 0;               // 页内高亮序号
+  bool has_prev = false;
+  bool has_next = false;
+};
+
+class Engine {
+ public:
+  Engine();
+  ~Engine();
+
+  // data_dir 下需要 wubi86.bin 和 pinyin.bin
+  bool Load(const std::string& data_dir, std::string* error);
+
+  KeyResult ProcessKey(const KeyEvent& key);
+  const Context& context() const { return ctx_; }
+
+  void Reset();
+  Config& config() { return config_; }
+  void set_ascii_mode(bool v) { ascii_mode_ = v; Reset(); }
+  bool ascii_mode() const { return ascii_mode_; }
+
+  // 供测试和命令行工具：不改变状态，直接查询某串输入的全部候选
+  std::vector<Candidate> Query(const std::string& input) const;
+
+  const Dict& wubi_dict() const { return wubi_; }
+  const WubiEncoder& encoder() const { return *encoder_; }
+
+ private:
+  void Update();                               // 由 input_ 重新生成候选
+  std::vector<Candidate> WubiCandidates(const std::string& in, bool with_hints) const;
+  std::vector<Candidate> PinyinCandidates(const std::string& in) const;
+  size_t ExactWubiCount(const std::string& in) const;
+  bool Select(size_t index, KeyResult* out);   // 选中全局序号 index 的候选
+  void MaybeAutoCommit(KeyResult* out);
+  void BuildContext();
+  void CommitAll(const std::string& text, KeyResult* out);
+  std::string PunctFor(char c);
+  std::string FullShape(char c) const;
+  bool PinyinEnabledFor(const std::string& in) const;
+
+  Config config_;
+  Dict wubi_;
+  Dict pinyin_dict_;
+  std::unique_ptr<Pinyin> pinyin_;
+  std::unique_ptr<WubiEncoder> encoder_;
+
+  bool ascii_mode_ = false;
+  std::string input_;                          // 当前编码
+  std::string pending_;                        // 拼音分段选择时已选的文字
+  std::vector<std::pair<std::string, std::string>> history_;  // 分段选择前的 (pending, input)
+  std::vector<Candidate> candidates_;
+  int page_index_ = 0;
+  int highlighted_ = 0;
+  bool single_quote_open_ = false;
+  bool double_quote_open_ = false;
+  Context ctx_;
+};
+
+}  // namespace wubi

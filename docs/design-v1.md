@@ -1,0 +1,78 @@
+# 五笔输入法（Windows）设计方案 v1
+
+## 1. 目标与范围
+- 平台：Windows 10/11，x64 + x86（32 位程序也要能用），可选 ARM64
+- 编码：86 版五笔（一/二/三级简码、全码、词组、z 键万能键）
+- 五笔拼音混输：同一串输入同时查五笔和拼音，拼音候选附带五笔编码提示（反查学习）
+- 第一版不做：云输入、繁体、手写、皮肤商店、多方案切换
+
+## 2. 总体架构（自研，C++17 + TSF）
+三层：
+1. TSF 前端 DLL（WubiTip.dll，进程内 COM）：按键、组字串、候选窗、托盘语言栏
+2. 输入引擎静态库（libengine，与 Windows 无关，可在 Linux 上单测）：码表查询、拼音切分、候选合并排序、造词
+3. 配置程序（Settings.exe）+ 安装包
+
+### 2.1 TSF 前端
+- 接口：ITfTextInputProcessorEx、ITfKeyEventSink、ITfThreadMgrEventSink、ITfCompositionSink、ITfDisplayAttributeProvider、ITfCandidateListUIElement（全屏游戏/UIless 模式）
+- 注册：ITfInputProcessorProfileMgr::RegisterProfile，LANGID 0x0804（简体中文）
+- 类别：GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT（UWP/开始菜单/Edge）、SYSTRAYSUPPORT、UIELEMENTENABLED、SECUREMODE
+- 候选窗：Win32 分层窗口 + Direct2D/DirectWrite，Per-Monitor DPI v2，位置用 ITfContextView::GetTextExt 跟随光标
+- 沙盒兼容：DLL 与词库目录加 “ALL APPLICATION PACKAGES” 读权限，否则 UWP 应用里打不出字
+- 密码框/安全桌面：自动切英文，不记录输入
+
+### 2.2 引擎
+- 五笔码表：编译成二进制（排序数组 + 前缀索引），内存映射（mmap）只读共享，多个进程不重复占内存
+- 拼音：音节切分（含歧义如 xian / xi'an）→ 全拼、简拼、混合简拼查词；第一版按词频，后续可加二元语法整句
+- 混输判定规则：
+  - 输入 ≤4 码：五笔精确匹配排最前 → 五笔逐码提示 → 拼音候选
+  - 输入 >4 码或含五笔不可能的组合：只走拼音
+  - 拼音候选后面显示灰色五笔编码，帮助记码
+- 上屏规则（可配置）：
+  - 四码唯一自动上屏
+  - 五码顶字：纯五笔模式默认开；混输模式下仅当输入串无法作为拼音前缀时才顶字，避免打断拼音
+  - 空格上屏首选，; ' 选二三候选，数字选 1–9
+  - 空码提示（不自动清空，可配置）
+- 词组：按 86 规则自动生成二字/三字/多字词编码；用户造词（Ctrl+= 或连续上屏自动造词，可关）
+- 词频：五笔候选默认固定码位不调频（五笔用户靠肌肉记忆），拼音候选调频
+- 字符集过滤：GB2312 / GBK / 全部（CJK 扩展区）
+
+### 2.3 数据与词库
+- 86 五笔码表：采用开源可再分发的表（如 RIME 社区 wubi86 词库，许可证需逐一核对）
+- 拼音词库：开源词频表（如 rime-essay / libpinyin 数据），同样核对许可证
+- 构建时用 Python 脚本把文本码表编译成二进制，打包进安装程序
+- 用户数据：%AppData%\WubiIME\（用户词库、配置 config.json）；写入时加文件锁，多进程安全
+
+### 2.4 交互与快捷键
+- Shift 中英切换、Ctrl+. 中英标点、Shift+Space 全半角
+- 翻页：- = 和 , .
+- z 键：万能键（代替任意一码）
+- 候选数 5–9 可调，横排/竖排
+- 托盘/语言栏菜单：模式切换（纯五笔/混输/纯拼音）、设置
+
+## 3. 工程结构
+```
+wubi-ime/
+  engine/        引擎（纯 C++，含单元测试）
+  tip/           TSF 前端 DLL
+  settings/      配置程序
+  data/          码表源文件 + 编译脚本
+  installer/     Inno Setup 或 WiX 脚本
+  .github/workflows/  Windows 构建（x64/x86）
+```
+- 构建：CMake + MSVC；GitHub Actions 的 Windows 机器自动编译出安装包
+- 安装：注册 DLL（x64 与 x86 各一份），卸载时反注册；建议代码签名，否则部分程序/杀软可能拦截
+
+## 4. 分阶段
+1. 引擎 + 码表编译 + 命令行测试工具（输入编码看候选）
+2. TSF 前端最小可用：能在记事本里打出五笔
+3. 候选窗美化、DPI、UWP/浏览器/游戏兼容
+4. 拼音混输、反查提示、造词、用户词库
+5. 配置程序、安装包、签名
+
+## 5. 风险
+- 测试必须在真实 Windows 上做（TSF 无法在 Linux 模拟）
+- 词库许可证：只用可再分发的数据
+- 个别程序（老游戏、管理员权限程序）兼容性需逐个验证
+
+## 备选路线
+基于 RIME（小狼毫 Weasel）定制一个五笔86+拼音混输方案：几天可用，但定制深度受限于 RIME。
