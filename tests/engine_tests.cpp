@@ -142,6 +142,32 @@ int main(int argc, char** argv) {
   e.config().full_shape = true;
   CHECK_EQ(Type(e, "1"), std::string("１"));
 
+
+  // ---- WouldHandle / TakeRawInput（TSF 前端用）----
+  e.config().chinese_punct = true;
+  e.config().full_shape = false;
+  e.Reset();
+  CHECK(e.WouldHandle(KeyEvent::Of('a')));
+  CHECK(e.WouldHandle(KeyEvent::Of(',')));
+  CHECK(!e.WouldHandle(KeyEvent::Of('1')));
+  CHECK(!e.WouldHandle(KeyEvent::Of('A')));
+  CHECK(!e.WouldHandle(KeyEvent::Special(KeyEvent::Space)));
+  CHECK(!e.WouldHandle(KeyEvent::Special(KeyEvent::Backspace)));
+  {
+    KeyEvent k = KeyEvent::Of('c'); k.ctrl = true;
+    CHECK(!e.WouldHandle(k));
+  }
+  e.ProcessKey(KeyEvent::Of('w'));
+  e.ProcessKey(KeyEvent::Of('o'));
+  CHECK(e.composing());
+  CHECK(e.WouldHandle(KeyEvent::Of('1')));
+  CHECK(e.WouldHandle(KeyEvent::Special(KeyEvent::Backspace)));
+  CHECK_EQ(e.TakeRawInput(), std::string("wo"));
+  CHECK(!e.composing());
+  e.set_ascii_mode(true);
+  CHECK(!e.WouldHandle(KeyEvent::Of('a')));
+  e.set_ascii_mode(false);
+
   std::cout << g_passed << " passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;
 }

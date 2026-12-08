@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --mint:#2DB39E; --mint-soft:#E3F6F1; --mint-line:#BFE9DF;
+    --ink:#22313F; --ink2:#5B6B7A; --muted:#9AA7B4; --hint:#2DB39E;
+    --bg:#FFFFFF; --line:#E8EEF2; --paper:#F4F8F7;
+    --shadow:0 8px 24px rgba(34,49,63,.10), 0 1px 3px rgba(34,49,63,.08);
+    --font:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--font);background:#EEF3F2;color:var(--ink);width:1600px;padding:48px 56px 56px}
+  h1{font-size:30px;font-weight:700;letter-spacing:1px}
+  h1 span{color:var(--mint)}
+  .sub{color:var(--ink2);margin-top:6px;font-size:15px}
+  h2{font-size:17px;font-weight:700;margin:34px 0 14px;display:flex;align-items:center;gap:10px}
+  h2::before{content:"";width:6px;height:18px;border-radius:3px;background:var(--mint)}
+  .note{font-size:12.5px;color:var(--ink2);margin-top:10px;line-height:1.7}
+
+  /* ---------- 候选窗 ---------- */
+  .cw{display:inline-block;background:var(--bg);border-radius:12px;box-shadow:var(--shadow);
+      border:1px solid rgba(34,49,63,.06);padding:8px 10px 10px;min-width:120px}
+  .pre{font-size:14px;color:var(--ink2);padding:2px 6px 7px;letter-spacing:.5px;
+       border-bottom:1px solid var(--line);margin-bottom:7px;display:flex;align-items:center;gap:2px}
+  .pre b{color:var(--ink);font-weight:500}
+  .pre .caret{width:1.5px;height:15px;background:var(--mint);margin-left:1px}
+  .row{display:flex;align-items:center;gap:2px}
+  .c{display:flex;align-items:baseline;gap:5px;padding:5px 10px;border-radius:8px;white-space:nowrap}
+  .c i{font-style:normal;font-size:12px;color:var(--muted);font-family:Consolas,"DejaVu Sans Mono",monospace}
+  .c .t{font-size:18px;color:var(--ink)}
+  .c .k{font-size:12px;color:var(--muted);font-family:Consolas,"DejaVu Sans Mono",monospace}
+  .c .k.h{color:var(--hint)}
+  .c.on{background:var(--mint-soft)}
+  .c.on i{color:var(--mint)}
+  .c.on .t{color:#127D6C;font-weight:500}
+  .pg{display:flex;gap:2px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
+  .pg span{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:13px;color:var(--ink2)}
+  .pg span.off{color:#CFD7DE}
+  .pg span.act{background:var(--paper)}
+  .col .c{padding:6px 12px}
+  .col{display:flex;flex-direction:column;gap:1px}
+  .foot{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);padding:6px 6px 0;margin-top:5px;border-top:1px solid var(--line)}
+
+  /* 深色 */
+  .dark{--bg:#1F2A30;--ink:#E7EEF0;--ink2:#9DB0B8;--muted:#6F858F;--line:#2F3D44;--mint-soft:#1F4A43;--paper:#2A363C}
+  .dark .c.on .t{color:#7FE3CF}
+  .dark .c.on i{color:#7FE3CF}
+  .dark.cw{border-color:rgba(255,255,255,.06);box-shadow:0 10px 28px rgba(0,0,0,.35)}
+
+  /* ---------- 场景 ---------- */
+  .scene{display:flex;gap:28px;align-items:flex-start}
+  .win{width:860px;height:430px;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.06);overflow:hidden;position:relative}
+  .bar{height:38px;background:#F7F9FA;border-bottom:1px solid #EDF1F3;display:flex;align-items:center;padding:0 14px;font-size:13px;color:#6C7A86;gap:8px}
+  .bar .dots{margin-left:auto;display:flex;gap:18px;color:#9AA7B4}
+  .menu{height:30px;border-bottom:1px solid #F0F3F5;display:flex;gap:18px;align-items:center;padding:0 16px;font-size:13px;color:#55626E}
+  .doc{padding:26px 30px;font-size:18px;line-height:1.9;color:#2A2F35}
+  .doc .comp{border-bottom:2px dotted var(--mint);color:#2A2F35}
+  .doc .tc{display:inline-block;width:1.5px;height:20px;background:#222;vertical-align:-3px}
+  .float{position:absolute;left:252px;top:170px}
+  .taskbar{position:absolute;left:0;right:0;bottom:0;height:44px;background:#F3F6F7;border-top:1px solid #E6ECEE;display:flex;align-items:center;justify-content:flex-end;padding:0 14px;gap:12px;font-size:12px;color:#6C7A86}
+  .tray{width:28px;height:28px;border-radius:7px;background:var(--mint);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700}
+  .side{flex:1;display:flex;flex-direction:column;gap:14px}
+  .callout{background:#fff;border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.75;color:var(--ink2)}
+  .callout b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:var(--mint-soft);color:#127D6C;margin-right:6px}
+
+  /* ---------- 变体网格 ---------- */
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  .card{background:var(--paper);background:#fff;border-radius:14px;padding:18px;min-height:210px}
+  .card.darkbg{background:#2A3439}
+  .card h3{font-size:14px;font-weight:700;margin-bottom:4px}
+  .card.darkbg h3{color:#E7EEF0}
+  .card p{font-size:12px;color:var(--ink2);margin-bottom:14px;line-height:1.6}
+  .card.darkbg p{color:#9DB0B8}
+
+  /* ---------- 状态条 ---------- */
+  .sb{display:inline-flex;align-items:center;background:#fff;border-radius:20px;box-shadow:var(--shadow);padding:4px;gap:2px}
+  .sb .logo{width:28px;height:28px;border-radius:50%;background:var(--mint);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+  .sb .it{height:28px;min-width:28px;padding:0 8px;border-radius:14px;display:grid;place-items:center;font-size:13px;color:var(--ink2)}
+  .sb .it.on{background:var(--mint-soft);color:#127D6C;font-weight:500}
+  .sbrow{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
+  .lbl{font-size:12px;color:var(--ink2);margin-top:8px;text-align:center}
+  .toast{display:inline-flex;align-items:center;gap:8px;background:rgba(34,49,63,.86);color:#fff;border-radius:10px;padding:8px 14px;font-size:14px}
+  .toast .d{width:8px;height:8px;border-radius:50%;background:#5FE0C6}
+
+  /* ---------- 规格 ---------- */
+  .spec{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:18px}
+  .sw{display:flex;gap:10px;flex-wrap:wrap}
+  .sw div{width:92px}
+  .sw .chip{height:44px;border-radius:10px;border:1px solid rgba(0,0,0,.06)}
+  .sw small{display:block;font-size:11.5px;color:var(--ink2);margin-top:5px;line-height:1.4}
+  table{border-collapse:collapse;font-size:12.5px;width:100%}
+  td{padding:5px 4px;border-bottom:1px solid var(--line);color:var(--ink2)}
+  td:first-child{color:var(--ink);width:42%}
+  .menuui{background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:6px;width:220px;font-size:13px}
+  .menuui div{padding:7px 12px;border-radius:7px;display:flex;justify-content:space-between;color:var(--ink)}
+  .menuui div.on{background:var(--mint-soft);color:#127D6C}
+  .menuui hr{border:none;border-top:1px solid var(--line);margin:4px 6px}
+  .menuui small{color:var(--muted)}
+</style>
+</head>
+<body>
+
+<h1>五笔 · <span>清新</span> UI 稿 v1</h1>
+<div class="sub">86 版五笔 / 五笔拼音混输 · Windows TSF 前端 · 候选窗、状态条、托盘菜单</div>
+
+<h2>主场景：混输打拼音“women”</h2>
+<div class="scene">
+  <div class="win">
+    <div class="bar">📝 记事本 — 周末计划.txt <div class="dots"><span>—</span><span>☐</span><span>✕</span></div></div>
+    <div class="menu"><span>文件</span><span>编辑</span><span>查看</span></div>
+    <div class="doc">
+      周六上午去爬山，中午在山顶野餐。<br>
+      晚上回来<span class="comp">women</span><span class="tc"></span>
+    </div>
+    <div class="float">
+      <div class="cw">
+        <div class="pre"><b>wo'men</b><span class="caret"></span></div>
+        <div class="row">
+          <div class="c on"><i>1</i><span class="t">我们</span><span class="k">trwu</span></div>
+          <div class="c"><i>2</i><span class="t">我</span><span class="k">trnt</span></div>
+          <div class="c"><i>3</i><span class="t">喔</span><span class="k">kngf</span></div>
+          <div class="c"><i>4</i><span class="t">窝</span><span class="k">pwkw</span></div>
+          <div class="c"><i>5</i><span class="t">握</span><span class="k">rngf</span></div>
+          <div class="pg"><span class="off">‹</span><span class="act">›</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="taskbar">
+      <div class="sb" style="box-shadow:none;background:transparent;padding:0">
+        <div class="it on" style="height:24px">中</div><div class="it" style="height:24px">混</div>
+      </div>
+      <div class="tray">五</div><span>11:30<br>2026/12/8</span>
+    </div>
+  </div>
+  <div class="side">
+    <div class="callout"><span class="tag">候选窗</span><b>白底圆角 12px + 柔和阴影</b>，跟随光标出现在组字下方；贴近屏幕底边时自动翻到光标上方。</div>
+    <div class="callout"><span class="tag">高亮</span>首选用<b>薄荷浅底 + 深薄荷字</b>，不用整块深色，长时间打字不刺眼。</div>
+    <div class="callout"><span class="tag">编码提示</span>拼音候选后的<b>灰色小字</b>是该字的五笔编码，边打边记；五笔逐码提示的剩余编码用<b>薄荷色</b>，一眼区分来源。</div>
+    <div class="callout"><span class="tag">组字</span>应用内组字串用<b>薄荷色点线下划线</b>；候选窗顶部显示编码，拼音自动加分隔（zhong'guo）。</div>
+  </div>
+</div>
+
+<h2>状态变体</h2>
+<div class="grid">
+  <div class="card">
+    <h3>五笔 · 逐码提示</h3>
+    <p>输入 kh：精确候选在前，后续一码的字附剩余编码（薄荷色）</p>
+    <div class="cw">
+      <div class="pre"><b>kh</b><span class="caret"></span></div>
+      <div class="row">
+        <div class="c on"><i>1</i><span class="t">中</span></div>
+        <div class="c"><i>2</i><span class="t">距</span><span class="k h">a</span></div>
+        <div class="c"><i>3</i><span class="t">蹑</span><span class="k h">b</span></div>
+        <div class="c"><i>4</i><span class="t">踊</span><span class="k h">c</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>混输 · 整词与分段</h3>
+    <p>输入 zhongguo：整词在前，可先选“中”，剩余 guo 继续选</p>
+    <div class="cw">
+      <div class="pre"><b>zhong'guo</b><span class="caret"></span></div>
+      <div class="row">
+        <div class="c on"><i>1</i><span class="t">中国</span><span class="k">khlg</span></div>
+        <div class="c"><i>2</i><span class="t">中</span><span class="k">khk</span></div>
+        <div class="c"><i>3</i><span class="t">种</span><span class="k">tkhh</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>竖排 · 四码重码</h3>
+    <p>输入 wqvb：竖排适合习惯看列表的用户，底部显示页码</p>
+    <div class="cw" style="min-width:150px">
+      <div class="pre"><b>wqvb</b><span class="caret"></span></div>
+      <div class="col">
+        <div class="c on"><i>1</i><span class="t">你好</span></div>
+        <div class="c"><i>2</i><span class="t">您好</span></div>
+      </div>
+      <div class="foot"><span>1 / 1</span><span>空格上屏</span></div>
+    </div>
+  </div>
+  <div class="card darkbg">
+    <h3>夜间模式</h3>
+    <p>跟随系统深色主题自动切换，薄荷色调亮一档</p>
+    <div class="cw dark">
+      <div class="pre"><b>wo'men</b><span class="caret"></span></div>
+      <div class="row">
+        <div class="c on"><i>1</i><span class="t">我们</span><span class="k">trwu</span></div>
+        <div class="c"><i>2</i><span class="t">我</span><span class="k">trnt</span></div>
+        <div class="c"><i>3</i><span class="t">喔</span><span class="k">kngf</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>状态条与托盘菜单</h2>
+<div class="grid" style="grid-template-columns:1.6fr 1fr 1fr">
+  <div class="card">
+    <h3>悬浮状态条（可拖动，可隐藏，只用托盘）</h3>
+    <p>点击各项直接切换：中/英 · 五/混/拼 · 全/半角 · 中/英标点</p>
+    <div class="sbrow">
+      <div><div class="sb"><div class="logo">五</div><div class="it on">中</div><div class="it">混</div><div class="it">半</div><div class="it">，</div></div><div class="lbl">中文 · 混输 · 半角 · 中文标点</div></div>
+      <div><div class="sb"><div class="logo" style="background:#B7C3CC">五</div><div class="it">英</div><div class="it">混</div><div class="it">半</div><div class="it">.</div></div><div class="lbl">英文（Shift 切换）</div></div>
+    </div>
+    <div style="margin-top:22px;display:flex;gap:16px;align-items:center">
+      <div class="toast"><span class="d"></span>混输模式</div>
+      <div class="toast"><span class="d" style="background:#B7C3CC"></span>英文</div>
+      <span style="font-size:12px;color:var(--ink2)">切换提示：在光标旁出现 1 秒后淡出</span>
+    </div>
+  </div>
+  <div class="card">
+    <h3>托盘右键菜单</h3>
+    <p>&nbsp;</p>
+    <div class="menuui">
+      <div>纯五笔 <small>Ctrl+Shift+1</small></div>
+      <div class="on">五笔拼音混输 <small>Ctrl+Shift+2</small></div>
+      <div>纯拼音 <small>Ctrl+Shift+3</small></div>
+      <hr>
+      <div>字符集 <small>GBK ›</small></div>
+      <div>候选排列 <small>横排 ›</small></div>
+      <hr>
+      <div>设置…</div>
+      <div>关于</div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>托盘图标</h3>
+    <p>圆角方块，文字随模式变化</p>
+    <div style="display:flex;gap:18px;align-items:flex-end">
+      <div style="text-align:center"><div class="tray" style="width:40px;height:40px;font-size:20px;border-radius:10px">五</div><div class="lbl">纯五笔</div></div>
+      <div style="text-align:center"><div class="tray" style="width:40px;height:40px;font-size:20px;border-radius:10px">混</div><div class="lbl">混输</div></div>
+      <div style="text-align:center"><div class="tray" style="width:40px;height:40px;font-size:20px;border-radius:10px;background:#4C9BE8">拼</div><div class="lbl">纯拼音</div></div>
+      <div style="text-align:center"><div class="tray" style="width:40px;height:40px;font-size:20px;border-radius:10px;background:#B7C3CC">英</div><div class="lbl">英文</div></div>
+    </div>
+  </div>
+</div>
+
+<h2>视觉规格</h2>
+<div class="spec">
+  <div class="card">
+    <h3>配色</h3><p>&nbsp;</p>
+    <div class="sw">
+      <div><div class="chip" style="background:#2DB39E"></div><small>主色 薄荷<br>#2DB39E</small></div>
+      <div><div class="chip" style="background:#E3F6F1"></div><small>高亮底<br>#E3F6F1</small></div>
+      <div><div class="chip" style="background:#127D6C"></div><small>高亮字<br>#127D6C</small></div>
+      <div><div class="chip" style="background:#22313F"></div><small>正文<br>#22313F</small></div>
+      <div><div class="chip" style="background:#9AA7B4"></div><small>序号/编码<br>#9AA7B4</small></div>
+      <div><div class="chip" style="background:#1F2A30"></div><small>夜间底<br>#1F2A30</small></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>尺寸（100% 缩放）</h3><p>&nbsp;</p>
+    <table>
+      <tr><td>候选字</td><td>18px 微软雅黑 UI</td></tr>
+      <tr><td>序号 / 编码</td><td>12px，编码用等宽字体</td></tr>
+      <tr><td>编码栏</td><td>14px</td></tr>
+      <tr><td>窗口圆角 / 高亮圆角</td><td>12px / 8px</td></tr>
+      <tr><td>候选内边距</td><td>5 × 10px，间距 2px</td></tr>
+      <tr><td>阴影</td><td>y 8 模糊 24 · 10% 不透明</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>实现要点</h3><p>&nbsp;</p>
+    <table>
+      <tr><td>绘制</td><td>Direct2D + DirectWrite</td></tr>
+      <tr><td>窗口</td><td>分层窗口，不抢焦点</td></tr>
+      <tr><td>高 DPI</td><td>按显示器缩放，矢量绘制</td></tr>
+      <tr><td>Win11</td><td>可选 DWM 系统圆角</td></tr>
+      <tr><td>可配置</td><td>横/竖排、字号、候选数、皮肤</td></tr>
+      <tr><td>全屏游戏</td><td>UIless 模式交给游戏绘制</td></tr>
+    </table>
+  </div>
+</div>
+
+</body>
+</html>

@@ -1,7 +1,9 @@
 # 五笔输入法（Windows，86 版，五笔拼音混输）
 
-当前进度：**第一阶段 —— 输入引擎 + 码表编译 + 命令行测试工具**（已完成）。
-下一阶段：TSF 前端 DLL（在记事本里能打字）。
+当前进度：
+- 第一阶段：输入引擎 + 码表编译 + 命令行测试工具（已完成）
+- **第二阶段：TSF 前端 DLL（代码完成，待真机验证）**——候选窗按 `design/ui-v1` 清新薄荷风绘制
+- 下一阶段：设置程序、悬浮状态条、用户词库
 
 ## 目录
 
@@ -13,7 +15,17 @@ data/
 engine/
   include/wubi/*.h        引擎公开接口（dict / pinyin / encoder / engine）
   src/*.cpp               实现（与平台无关，Windows 用 CreateFileMapping，其他用 mmap）
+tsf/                      Windows TSF 前端（wubi_tsf.dll）
+  text_service.*          文本服务：按键→引擎→组字/上屏，中英切换，快捷键
+  candidate_window.*      候选窗：分层窗口 + Direct2D/DirectWrite，浅色/深色，横排/竖排
+  langbar.*               托盘“输入模式”按钮（中/英、模式菜单）与动态图标
+  display_attribute.*     组字串薄荷色点线下划线
+  register.cpp            regsvr32 注册（COM + 输入法配置 + 类别）
+  settings.*              设置（HKCU\Software\WubiIME）
+  tsf_compat.h            补齐 mingw 头文件缺的 TSF 接口
+installer/                install.bat / uninstall.bat（PowerShell，需管理员）
 tools/wubi_cli.cpp        命令行测试工具
+tools/tsf_preview.cpp     候选窗渲染预览（输出 BMP，调试 UI 用）
 tests/engine_tests.cpp    单元测试
 .github/workflows/build.yml  Windows (MSVC x64/x86) 自动构建
 ```
@@ -36,6 +48,27 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 ./build/engine_tests build/data
 ./build/wubi_cli --data build/data
 ```
+
+## 安装（第二阶段）
+
+1. 从 Actions 的 `wubi-ime-windows` 产物下载（含 x64、x86 两个 DLL、data、安装脚本），解压
+2. 双击 `install.bat`（会请求管理员权限），装到 `C:\Program Files\WubiIME`，并分别注册 64 位和 32 位 DLL
+3. 设置 → 时间和语言 → 语言和区域 → 中文(简体) → 语言选项 → 键盘，确认有“五笔拼音混输”
+4. Win+空格 切换过去；已经打开的程序要重启才会加载
+5. 卸载：双击 `uninstall.bat`
+
+## 按键（TSF 前端）
+
+| 按键 | 作用 |
+|---|---|
+| 单按 Shift | 中/英切换；组字中切换会把编码原样上屏 |
+| Ctrl+Shift+1 / 2 / 3 | 纯五笔 / 五笔拼音混输 / 纯拼音 |
+| Ctrl+. | 中/英文标点 |
+| Shift+空格 | 全/半角 |
+| 横排：← → 移动高亮，↑ ↓ 翻页；竖排：↑ ↓ 移动高亮，← → 翻页 | |
+| 鼠标 | 点候选上屏，点 ‹ › 翻页 |
+| 托盘图标 | 左键中/英，右键菜单：模式、中文标点、全角、候选竖排 |
+| Caps Lock | 大写字母直接输出 |
 
 ## 命令行工具
 
@@ -80,6 +113,9 @@ wubi_cli [--data 目录] [--mode wubi|mixed|pinyin] [--page N] [-c 命令]...
 - 编译后：wubi86.bin ≈ 3.1 MB，pinyin.bin ≈ 2.3 MB，内存映射加载，多进程共享
 
 ## 已知限制（后续阶段处理）
+
+- TSF 前端尚未在真机验证；悬浮状态条、切换提示、设置程序、UIless（全屏游戏）留到后续阶段
+- 未签名：部分安全软件可能拦截注册；UWP/沙盒应用需安装在 Program Files 下才能加载
 
 - 整句是贪心最长词，没有语言模型，长句质量一般
 - 还没有用户词库、调频、造词入口（编码规则已就绪）

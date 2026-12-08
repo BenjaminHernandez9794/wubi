@@ -1,0 +1,123 @@
+// TSF 文本服务：接收按键交给 wubi::Engine，把组字串写进应用、候选画在 CandidateWindow 上。
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include "candidate_window.h"
+#include "globals.h"
+#include "settings.h"
+#include "wubi/engine.h"
+
+namespace wubi_tsf {
+
+class LangBarButton;
+
+class TextService : public ITfTextInputProcessorEx,
+                    public ITfThreadMgrEventSink,
+                    public ITfKeyEventSink,
+                    public ITfCompositionSink,
+                    public ITfDisplayAttributeProvider,
+                    public ITfCompartmentEventSink {
+ public:
+  TextService();
+
+  // IUnknown
+  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override;
+  STDMETHODIMP_(ULONG) AddRef() override;
+  STDMETHODIMP_(ULONG) Release() override;
+
+  // ITfTextInputProcessor(Ex)
+  STDMETHODIMP Activate(ITfThreadMgr* thread_mgr, TfClientId client_id) override;
+  STDMETHODIMP ActivateEx(ITfThreadMgr* thread_mgr, TfClientId client_id, DWORD flags) override;
+  STDMETHODIMP Deactivate() override;
+
+  // ITfThreadMgrEventSink
+  STDMETHODIMP OnInitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
+  STDMETHODIMP OnUninitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
+  STDMETHODIMP OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr* prev) override;
+  STDMETHODIMP OnPushContext(ITfContext*) override { return S_OK; }
+  STDMETHODIMP OnPopContext(ITfContext*) override { return S_OK; }
+
+  // ITfKeyEventSink
+  STDMETHODIMP OnSetFocus(BOOL foreground) override;
+  STDMETHODIMP OnTestKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL* eaten) override;
+  STDMETHODIMP OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL* eaten) override;
+  STDMETHODIMP OnTestKeyUp(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL* eaten) override;
+  STDMETHODIMP OnKeyUp(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL* eaten) override;
+  STDMETHODIMP OnPreservedKey(ITfContext*, REFGUID, BOOL* eaten) override {
+    *eaten = FALSE;
+    return S_OK;
+  }
+
+  // ITfCompositionSink
+  STDMETHODIMP OnCompositionTerminated(TfEditCookie ec, ITfComposition* composition) override;
+
+  // ITfDisplayAttributeProvider
+  STDMETHODIMP EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo** out) override;
+  STDMETHODIMP GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** out) override;
+
+  // ITfCompartmentEventSink
+  STDMETHODIMP OnChange(REFGUID guid) override;
+
+  // 供语言栏按钮调用
+  bool ascii_mode() const { return engine_.ascii_mode(); }
+  const Settings& settings() const { return settings_; }
+  void ToggleAscii();
+  void ApplyMenuCommand(UINT id);
+  HWND menu_owner() const;
+
+ private:
+  virtual ~TextService();
+
+  enum class KeyAction { None, Engine, ToggleShape, TogglePunct, SetMode, Swallow };
+  struct KeyPlan {
+    KeyAction action = KeyAction::None;
+    wubi::KeyEvent key;
+    wubi::InputMode mode = wubi::InputMode::Mixed;
+  };
+  KeyPlan PlanKey(WPARAM wp, LPARAM lp) const;
+
+  // 把引擎结果写进文档（在编辑会话里调用）
+  void ApplyResult(ITfContext* ctx, const wubi::KeyResult& r);
+  void UpdateDocument(TfEditCookie ec, ITfContext* ctx, const std::wstring& commit, RECT* caret,
+                      bool* have_caret);
+  bool StartComposition(TfEditCookie ec, ITfContext* ctx);
+  void SetCompositionText(TfEditCookie ec, ITfContext* ctx, const std::wstring& text, bool attr);
+  void EndComposition(TfEditCookie ec, ITfContext* ctx);
+  bool CaretRect(TfEditCookie ec, ITfContext* ctx, RECT* rc);
+  void OnCandidateClick(int action);
+  void CommitRawAndReset(ITfContext* ctx);
+  void SettingsChanged();
+
+  bool InitKeySink();
+  void UninitKeySink();
+  bool InitThreadMgrSink();
+  void UninitThreadMgrSink();
+  bool InitCompartmentSink();
+  void UninitCompartmentSink();
+  void SetOpenClose(bool open);
+  bool GetOpenClose();
+  bool LoadEngine();
+
+  LONG refs_ = 1;
+  ComPtr<ITfThreadMgr> thread_mgr_;
+  TfClientId client_id_ = TF_CLIENTID_NULL;
+  DWORD thread_mgr_cookie_ = TF_INVALID_COOKIE;
+  DWORD compartment_cookie_ = TF_INVALID_COOKIE;
+  TfGuidAtom input_attr_atom_ = TF_INVALID_GUIDATOM;
+
+  ComPtr<ITfComposition> composition_;
+  ComPtr<ITfContext> composition_context_;
+
+  wubi::Engine engine_;
+  bool engine_loaded_ = false;
+  Settings settings_;
+  CandidateWindow candidates_;
+  LangBarButton* langbar_ = nullptr;
+
+  bool shift_pending_ = false;      // Shift 按下后没有按别的键：松开时切中英
+  bool updating_openclose_ = false;
+};
+
+}  // namespace wubi_tsf

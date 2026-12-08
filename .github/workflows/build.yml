@@ -24,10 +24,32 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
-          name: wubi-cli-${{ matrix.arch }}
+          name: build-${{ matrix.arch }}
           path: |
             build/Release/wubi_cli.exe
+            build/Release/wubi_tsf.dll
             build/data/*.bin
+
+  package:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Assemble
+        run: |
+          mkdir -p pkg/x64 pkg/x86 pkg/data
+          cp art/build-x64/Release/wubi_tsf.dll pkg/x64/
+          cp art/build-Win32/Release/wubi_tsf.dll pkg/x86/
+          cp art/build-x64/data/*.bin pkg/data/
+          cp installer/* pkg/
+          cp data/src/LICENSE* pkg/data/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wubi-ime-windows
+          path: pkg/
 
   linux:
     runs-on: ubuntu-latest

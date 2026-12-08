@@ -47,3 +47,34 @@ enable_testing()
 add_executable(engine_tests tests/engine_tests.cpp)
 target_link_libraries(engine_tests PRIVATE wubi_engine)
 add_test(NAME engine_tests COMMAND engine_tests ${DICT_OUT})
+
+# ---- TSF 前端（仅 Windows）----
+if(WIN32)
+  enable_language(RC)
+  add_library(wubi_tsf SHARED
+    tsf/globals.cpp
+    tsf/settings.cpp
+    tsf/candidate_window.cpp
+    tsf/display_attribute.cpp
+    tsf/langbar.cpp
+    tsf/text_service.cpp
+    tsf/register.cpp
+    tsf/dllmain.cpp
+    tsf/wubi_tsf.def
+    tsf/wubi_tsf.rc
+  )
+  target_compile_definitions(wubi_tsf PRIVATE UNICODE _UNICODE)
+  target_link_libraries(wubi_tsf PRIVATE wubi_engine ole32 oleaut32 uuid user32 gdi32 advapi32 d2d1 dwrite)
+  set_target_properties(wubi_tsf PROPERTIES PREFIX "")
+  # 候选窗渲染预览（调试用）
+  add_executable(tsf_preview tools/tsf_preview.cpp tsf/globals.cpp tsf/settings.cpp tsf/candidate_window.cpp)
+  target_include_directories(tsf_preview PRIVATE tsf)
+  target_compile_definitions(tsf_preview PRIVATE UNICODE _UNICODE)
+  target_link_libraries(tsf_preview PRIVATE wubi_engine ole32 user32 gdi32 advapi32 d2d1 dwrite)
+  if(MINGW)
+    target_link_options(tsf_preview PRIVATE -municode)
+  endif()
+  if(MINGW)
+    target_link_options(wubi_tsf PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
+  endif()
+endif()

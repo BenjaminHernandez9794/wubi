@@ -297,6 +297,31 @@ std::string Engine::PunctFor(char c) {
 
 // ---------------------------------------------------------------- 按键
 
+static bool IsPunctKey(char c) {
+  return std::string(",.?!:;()[]{}<>\\^_~$`\"'").find(c) != std::string::npos;
+}
+
+bool Engine::WouldHandle(const KeyEvent& key) const {
+  if (ascii_mode_ || !wubi_.loaded()) return false;
+  if (key.ctrl || key.alt) return false;
+  if (composing()) {
+    return true;
+  }
+  if (key.code == KeyEvent::Char) {
+    char c = key.ch;
+    if (c >= 'a' && c <= 'z') return true;
+    if (config_.full_shape) return c >= 0x21 && c <= 0x7E;
+    return config_.chinese_punct && IsPunctKey(c);
+  }
+  return key.code == KeyEvent::Space && config_.full_shape;
+}
+
+std::string Engine::TakeRawInput() {
+  std::string s = pending_ + input_;
+  Reset();
+  return s;
+}
+
 KeyResult Engine::ProcessKey(const KeyEvent& key) {
   KeyResult r;
   if (ascii_mode_ || !wubi_.loaded()) return r;

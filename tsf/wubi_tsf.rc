@@ -1,0 +1,27 @@
+// 资源：第 0 个图标用于输入法列表（RegisterProfile 的图标序号 0）
+#include <windows.h>
+
+1 ICON "wubi.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,2,0,0
+ PRODUCTVERSION 0,2,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "FileDescription", "Wubi Pinyin IME (TSF)"
+      VALUE "FileVersion", "0.2.0"
+      VALUE "ProductName", "WubiIME"
+      VALUE "ProductVersion", "0.2.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x804, 1200
+  END
+END

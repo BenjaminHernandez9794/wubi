@@ -74,6 +74,12 @@ class Engine {
   bool Load(const std::string& data_dir, std::string* error);
 
   KeyResult ProcessKey(const KeyEvent& key);
+
+  // 不改变状态地判断 ProcessKey 是否会处理这个键（TSF 的 OnTestKeyDown 用）
+  bool WouldHandle(const KeyEvent& key) const;
+  bool composing() const { return !input_.empty() || !pending_.empty(); }
+  // 放弃组字并返回“已选文字 + 原始编码”，用于 Shift 切英文时把编码原样上屏
+  std::string TakeRawInput();
   const Context& context() const { return ctx_; }
 
   void Reset();

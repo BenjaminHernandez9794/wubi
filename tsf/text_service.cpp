@@ -1,0 +1,606 @@
+#include "text_service.h"
+
+#include "display_attribute.h"
+#include "edit_session.h"
+#include "langbar.h"
+
+namespace wubi_tsf {
+
+namespace {
+
+bool KeyDown(int vk) { return (GetKeyState(vk) & 0x8000) != 0; }
+
+bool FileExists(const std::wstring& path) {
+  DWORD a = GetFileAttributesW(path.c_str());
+  return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+}  // namespace
+
+TextService::TextService() { DllAddRef(); }
+
+TextService::~TextService() { DllRelease(); }
+
+// ---------------------------------------------------------------- IUnknown
+
+STDMETHODIMP TextService::QueryInterface(REFIID riid, void** ppv) {
+  if (!ppv) return E_INVALIDARG;
+  *ppv = nullptr;
+  if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, __uuidof(ITfTextInputProcessor)) ||
+      IsEqualIID(riid, __uuidof(ITfTextInputProcessorEx)))
+    *ppv = static_cast<ITfTextInputProcessorEx*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfThreadMgrEventSink)))
+    *ppv = static_cast<ITfThreadMgrEventSink*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfKeyEventSink)))
+    *ppv = static_cast<ITfKeyEventSink*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfCompositionSink)))
+    *ppv = static_cast<ITfCompositionSink*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfDisplayAttributeProvider)))
+    *ppv = static_cast<ITfDisplayAttributeProvider*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfCompartmentEventSink)))
+    *ppv = static_cast<ITfCompartmentEventSink*>(this);
+  if (!*ppv) return E_NOINTERFACE;
+  AddRef();
+  return S_OK;
+}
+
+STDMETHODIMP_(ULONG) TextService::AddRef() { return InterlockedIncrement(&refs_); }
+
+STDMETHODIMP_(ULONG) TextService::Release() {
+  LONG n = InterlockedDecrement(&refs_);
+  if (n == 0) delete this;
+  return n;
+}
+
+// ---------------------------------------------------------------- 激活 / 停用
+
+STDMETHODIMP TextService::Activate(ITfThreadMgr* thread_mgr, TfClientId client_id) {
+  return ActivateEx(thread_mgr, client_id, 0);
+}
+
+STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr, TfClientId client_id, DWORD) {
+  thread_mgr_ = thread_mgr;
+  client_id_ = client_id;
+
+  settings_.Load();
+  settings_.ApplyTo(&engine_.config());
+  engine_loaded_ = LoadEngine();
+
+  if (!InitThreadMgrSink() || !InitKeySink()) {
+    Deactivate();
+    return E_FAIL;
+  }
+
+  // 注册组字串显示属性
+  ComPtr<ITfCategoryMgr> cat;
+  if (SUCCEEDED(CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER,
+                                 __uuidof(ITfCategoryMgr), reinterpret_cast<void**>(cat.Put()))))
+    cat->RegisterGUID(GUID_WubiDisplayAttrInput, &input_attr_atom_);
+
+  candidates_.Create([this](int action) { OnCandidateClick(action); });
+
+  // 语言栏 / 托盘按钮
+  ComPtr<ITfLangBarItemMgr> lbim;
+  if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfLangBarItemMgr),
+                                            reinterpret_cast<void**>(lbim.Put())))) {
+    langbar_ = new LangBarButton(this);
+    lbim->AddItem(langbar_);
+  }
+
+  SetOpenClose(true);
+  InitCompartmentSink();
+  return S_OK;
+}
+
+STDMETHODIMP TextService::Deactivate() {
+  if (composition_ && composition_context_) {
+    ComPtr<ITfContext> ctx = composition_context_;
+    EditSession::Run(ctx.Get(), client_id_, TF_ES_SYNC | TF_ES_READWRITE, [&](TfEditCookie ec) {
+      EndComposition(ec, ctx.Get());
+      return S_OK;
+    });
+  }
+  composition_.Reset();
+  composition_context_.Reset();
+  engine_.Reset();
+  candidates_.Destroy();
+
+  UninitCompartmentSink();
+  if (langbar_ && thread_mgr_) {
+    ComPtr<ITfLangBarItemMgr> lbim;
+    if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfLangBarItemMgr),
+                                              reinterpret_cast<void**>(lbim.Put()))))
+      lbim->RemoveItem(langbar_);
+  }
+  if (langbar_) {
+    langbar_->Detach();
+    langbar_->Release();
+    langbar_ = nullptr;
+  }
+  UninitKeySink();
+  UninitThreadMgrSink();
+  thread_mgr_.Reset();
+  client_id_ = TF_CLIENTID_NULL;
+  return S_OK;
+}
+
+bool TextService::LoadEngine() {
+  // 安装布局：<安装目录>\x64\wubi_tsf.dll、<安装目录>\x86\wubi_tsf.dll、<安装目录>\data\*.bin
+  const std::wstring dir = ModuleDir();
+  const std::wstring candidates[] = {dir + L"\\data", dir + L"\\..\\data", dir};
+  for (const auto& d : candidates) {
+    if (FileExists(d + L"\\wubi86.bin") && FileExists(d + L"\\pinyin.bin")) {
+      std::string err;
+      if (engine_.Load(WideToUtf8(d), &err)) return true;
+    }
+  }
+  return false;
+}
+
+bool TextService::InitThreadMgrSink() {
+  ComPtr<ITfSource> src;
+  if (FAILED(thread_mgr_->QueryInterface(__uuidof(ITfSource), reinterpret_cast<void**>(src.Put()))))
+    return false;
+  return SUCCEEDED(src->AdviseSink(__uuidof(ITfThreadMgrEventSink),
+                                   static_cast<ITfThreadMgrEventSink*>(this), &thread_mgr_cookie_));
+}
+
+void TextService::UninitThreadMgrSink() {
+  if (thread_mgr_cookie_ == TF_INVALID_COOKIE || !thread_mgr_) return;
+  ComPtr<ITfSource> src;
+  if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfSource), reinterpret_cast<void**>(src.Put()))))
+    src->UnadviseSink(thread_mgr_cookie_);
+  thread_mgr_cookie_ = TF_INVALID_COOKIE;
+}
+
+bool TextService::InitKeySink() {
+  ComPtr<ITfKeystrokeMgr> km;
+  if (FAILED(thread_mgr_->QueryInterface(__uuidof(ITfKeystrokeMgr), reinterpret_cast<void**>(km.Put()))))
+    return false;
+  return SUCCEEDED(km->AdviseKeyEventSink(client_id_, static_cast<ITfKeyEventSink*>(this), TRUE));
+}
+
+void TextService::UninitKeySink() {
+  if (!thread_mgr_) return;
+  ComPtr<ITfKeystrokeMgr> km;
+  if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfKeystrokeMgr), reinterpret_cast<void**>(km.Put()))))
+    km->UnadviseKeyEventSink(client_id_);
+}
+
+// ---------------------------------------------------------------- 中英开关（系统输入指示器共用）
+
+static ComPtr<ITfCompartment> OpenCloseCompartment(ITfThreadMgr* tm) {
+  ComPtr<ITfCompartmentMgr> mgr;
+  ComPtr<ITfCompartment> c;
+  if (tm && SUCCEEDED(tm->QueryInterface(__uuidof(ITfCompartmentMgr), reinterpret_cast<void**>(mgr.Put()))))
+    mgr->GetCompartment(kCompartmentKeyboardOpenClose, c.Put());
+  return c;
+}
+
+bool TextService::InitCompartmentSink() {
+  ComPtr<ITfCompartment> c = OpenCloseCompartment(thread_mgr_.Get());
+  ComPtr<ITfSource> src;
+  if (!c || FAILED(c->QueryInterface(__uuidof(ITfSource), reinterpret_cast<void**>(src.Put()))))
+    return false;
+  return SUCCEEDED(src->AdviseSink(__uuidof(ITfCompartmentEventSink),
+                                   static_cast<ITfCompartmentEventSink*>(this), &compartment_cookie_));
+}
+
+void TextService::UninitCompartmentSink() {
+  if (compartment_cookie_ == TF_INVALID_COOKIE) return;
+  ComPtr<ITfCompartment> c = OpenCloseCompartment(thread_mgr_.Get());
+  ComPtr<ITfSource> src;
+  if (c && SUCCEEDED(c->QueryInterface(__uuidof(ITfSource), reinterpret_cast<void**>(src.Put()))))
+    src->UnadviseSink(compartment_cookie_);
+  compartment_cookie_ = TF_INVALID_COOKIE;
+}
+
+void TextService::SetOpenClose(bool open) {
+  ComPtr<ITfCompartment> c = OpenCloseCompartment(thread_mgr_.Get());
+  if (!c) return;
+  VARIANT v;
+  VariantInit(&v);
+  v.vt = VT_I4;
+  v.lVal = open ? 1 : 0;
+  updating_openclose_ = true;
+  c->SetValue(client_id_, &v);
+  updating_openclose_ = false;
+}
+
+bool TextService::GetOpenClose() {
+  ComPtr<ITfCompartment> c = OpenCloseCompartment(thread_mgr_.Get());
+  if (!c) return true;
+  VARIANT v;
+  VariantInit(&v);
+  if (FAILED(c->GetValue(&v)) || v.vt != VT_I4) return true;
+  return v.lVal != 0;
+}
+
+STDMETHODIMP TextService::OnChange(REFGUID guid) {
+  if (!IsEqualGUID(guid, kCompartmentKeyboardOpenClose) || updating_openclose_) return S_OK;
+  // 系统（例如输入指示器、Ctrl+Space）切换了中英
+  const bool ascii = !GetOpenClose();
+  if (ascii != engine_.ascii_mode()) {
+    if (engine_.composing() && composition_context_) CommitRawAndReset(composition_context_.Get());
+    engine_.set_ascii_mode(ascii);
+    candidates_.Hide();
+    if (langbar_) langbar_->Refresh();
+  }
+  return S_OK;
+}
+
+void TextService::ToggleAscii() {
+  if (engine_.composing() && composition_context_) CommitRawAndReset(composition_context_.Get());
+  engine_.set_ascii_mode(!engine_.ascii_mode());
+  candidates_.Hide();
+  SetOpenClose(!engine_.ascii_mode());
+  if (langbar_) langbar_->Refresh();
+}
+
+void TextService::SettingsChanged() {
+  settings_.ApplyTo(&engine_.config());
+  settings_.Save();
+  if (langbar_) langbar_->Refresh();
+}
+
+void TextService::ApplyMenuCommand(UINT id) {
+  switch (id) {
+    case LangBarButton::kMenuWubi: settings_.mode = wubi::InputMode::Wubi; break;
+    case LangBarButton::kMenuMixed: settings_.mode = wubi::InputMode::Mixed; break;
+    case LangBarButton::kMenuPinyin: settings_.mode = wubi::InputMode::Pinyin; break;
+    case LangBarButton::kMenuPunct: settings_.chinese_punct = !settings_.chinese_punct; break;
+    case LangBarButton::kMenuFullShape: settings_.full_shape = !settings_.full_shape; break;
+    case LangBarButton::kMenuVertical: settings_.vertical = !settings_.vertical; break;
+    default: return;
+  }
+  SettingsChanged();
+}
+
+HWND TextService::menu_owner() const {
+  HWND fg = GetForegroundWindow();
+  return fg ? fg : GetDesktopWindow();
+}
+
+// ---------------------------------------------------------------- 焦点
+
+STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr*, ITfDocumentMgr*) {
+  // 切换到别的文档：丢掉未完成的组字（应用会自己结束旧文档里的组字）
+  if (!composition_) engine_.Reset();
+  candidates_.Hide();
+  return S_OK;
+}
+
+STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
+  if (!foreground) candidates_.Hide();
+  return S_OK;
+}
+
+// ---------------------------------------------------------------- 按键
+
+TextService::KeyPlan TextService::PlanKey(WPARAM wp, LPARAM lp) const {
+  KeyPlan p;
+  const UINT vk = static_cast<UINT>(wp);
+  const bool ctrl = KeyDown(VK_CONTROL), alt = KeyDown(VK_MENU), shift = KeyDown(VK_SHIFT);
+
+  if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN ||
+      vk == VK_CAPITAL)
+    return p;
+
+  // 快捷键：Ctrl+Shift+1/2/3 切模式，Ctrl+. 切中英文标点，Shift+Space 切全/半角
+  if (ctrl && shift && !alt && vk >= '1' && vk <= '3') {
+    p.action = KeyAction::SetMode;
+    p.mode = static_cast<wubi::InputMode>(vk - '1');
+    return p;
+  }
+  if (ctrl && !shift && !alt && vk == VK_OEM_PERIOD && !engine_.ascii_mode()) {
+    p.action = KeyAction::TogglePunct;
+    return p;
+  }
+  if (shift && !ctrl && !alt && vk == VK_SPACE && !engine_.ascii_mode() && !engine_.composing()) {
+    p.action = KeyAction::ToggleShape;
+    return p;
+  }
+
+  if (!engine_loaded_ || engine_.ascii_mode()) return p;
+
+  wubi::KeyEvent k;
+  k.ctrl = ctrl;
+  k.alt = alt;
+  bool mapped = true;
+  const bool vertical = settings_.vertical;
+  switch (vk) {
+    case VK_SPACE: k.code = wubi::KeyEvent::Space; break;
+    case VK_RETURN: k.code = wubi::KeyEvent::Enter; break;
+    case VK_BACK: k.code = wubi::KeyEvent::Backspace; break;
+    case VK_ESCAPE: k.code = wubi::KeyEvent::Escape; break;
+    case VK_PRIOR: k.code = wubi::KeyEvent::PageUp; break;
+    case VK_NEXT: k.code = wubi::KeyEvent::PageDown; break;
+    case VK_LEFT: k.code = vertical ? wubi::KeyEvent::PageUp : wubi::KeyEvent::Up; break;
+    case VK_RIGHT: k.code = vertical ? wubi::KeyEvent::PageDown : wubi::KeyEvent::Down; break;
+    case VK_UP: k.code = vertical ? wubi::KeyEvent::Up : wubi::KeyEvent::PageUp; break;
+    case VK_DOWN: k.code = vertical ? wubi::KeyEvent::Down : wubi::KeyEvent::PageDown; break;
+    default: {
+      BYTE state[256];
+      if (!GetKeyboardState(state)) { mapped = false; break; }
+      state[VK_CONTROL] = state[VK_LCONTROL] = state[VK_RCONTROL] = 0;  // 只要字符本身
+      state[VK_MENU] = state[VK_LMENU] = state[VK_RMENU] = 0;
+      wchar_t buf[4] = {};
+      const UINT scan = (static_cast<UINT>(lp) >> 16) & 0xFF;
+      int n = ToUnicode(vk, scan, state, buf, 4, 0x4 /*不改变内核键盘状态*/);
+      if (n == 1 && buf[0] >= 0x20 && buf[0] < 0x7F) {
+        k.code = wubi::KeyEvent::Char;
+        k.ch = static_cast<char>(buf[0]);
+      } else {
+        mapped = false;
+      }
+    }
+  }
+
+  if (mapped && engine_.WouldHandle(k)) {
+    p.action = KeyAction::Engine;
+    p.key = k;
+  } else if (engine_.composing() && !ctrl && !alt) {
+    p.action = KeyAction::Swallow;  // 组字中的其他键（Tab、Home 等）先吞掉，避免光标跑走
+  }
+  return p;
+}
+
+// 说明：TSF 一般先调 OnTestKeyDown，只有返回 eaten 时才调 OnKeyDown；
+// 但有的应用会直接调 OnKeyDown，所以两边都要维护 Shift 状态。
+STDMETHODIMP TextService::OnTestKeyDown(ITfContext*, WPARAM wp, LPARAM lp, BOOL* eaten) {
+  if (wp == VK_SHIFT) {
+    if (!(lp & 0x40000000)) shift_pending_ = true;  // 忽略自动重复
+    *eaten = FALSE;
+    return S_OK;
+  }
+  shift_pending_ = false;
+  *eaten = PlanKey(wp, lp).action != KeyAction::None;
+  return S_OK;
+}
+
+STDMETHODIMP TextService::OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL* eaten) {
+  if (wp == VK_SHIFT) {
+    if (!(lp & 0x40000000)) shift_pending_ = true;
+    *eaten = FALSE;
+    return S_OK;
+  }
+  shift_pending_ = false;
+  KeyPlan p = PlanKey(wp, lp);
+  *eaten = p.action != KeyAction::None;
+  switch (p.action) {
+    case KeyAction::None:
+    case KeyAction::Swallow:
+      break;
+    case KeyAction::SetMode:
+      if (engine_.composing()) CommitRawAndReset(ctx);
+      settings_.mode = p.mode;
+      SettingsChanged();
+      break;
+    case KeyAction::TogglePunct:
+      settings_.chinese_punct = !settings_.chinese_punct;
+      SettingsChanged();
+      break;
+    case KeyAction::ToggleShape:
+      settings_.full_shape = !settings_.full_shape;
+      SettingsChanged();
+      break;
+    case KeyAction::Engine: {
+      wubi::KeyResult r = engine_.ProcessKey(p.key);
+      ApplyResult(ctx, r);
+      break;
+    }
+  }
+  return S_OK;
+}
+
+STDMETHODIMP TextService::OnTestKeyUp(ITfContext*, WPARAM wp, LPARAM, BOOL* eaten) {
+  *eaten = FALSE;
+  if (wp != VK_SHIFT) return S_OK;
+  if (KeyDown(VK_CONTROL) || KeyDown(VK_MENU)) shift_pending_ = false;
+  *eaten = shift_pending_ ? TRUE : FALSE;  // 吃掉才会收到 OnKeyUp
+  return S_OK;
+}
+
+STDMETHODIMP TextService::OnKeyUp(ITfContext*, WPARAM wp, LPARAM, BOOL* eaten) {
+  *eaten = FALSE;
+  if (wp == VK_SHIFT && shift_pending_) {
+    shift_pending_ = false;
+    *eaten = TRUE;
+    ToggleAscii();  // 单按 Shift：中英切换，组字中的编码原样上屏
+  }
+  return S_OK;
+}
+
+void TextService::CommitRawAndReset(ITfContext* ctx) {
+  wubi::KeyResult r;
+  r.handled = true;
+  r.commit = engine_.TakeRawInput();
+  ApplyResult(ctx, r);
+}
+
+void TextService::OnCandidateClick(int action) {
+  ITfContext* ctx = composition_context_.Get();
+  if (!ctx || !engine_.composing()) return;
+  wubi::KeyEvent k;
+  if (action == CandidateWindow::kPrevPage) k = wubi::KeyEvent::Special(wubi::KeyEvent::PageUp);
+  else if (action == CandidateWindow::kNextPage) k = wubi::KeyEvent::Special(wubi::KeyEvent::PageDown);
+  else if (action >= 0 && action < 9) k = wubi::KeyEvent::Of(static_cast<char>('1' + action));
+  else return;
+  wubi::KeyResult r = engine_.ProcessKey(k);
+  ApplyResult(ctx, r);
+}
+
+// ---------------------------------------------------------------- 写入文档
+
+void TextService::ApplyResult(ITfContext* ctx, const wubi::KeyResult& r) {
+  if (!ctx) return;
+  const std::wstring commit = Utf8ToWide(r.commit);
+  RECT caret = {};
+  bool have_caret = false;
+  ComPtr<ITfContext> hold(ctx);
+  // 按键回调里可以同步编辑；鼠标点击等场景退回异步
+  HRESULT hr = EditSession::Run(ctx, client_id_, TF_ES_SYNC | TF_ES_READWRITE, [&](TfEditCookie ec) {
+    UpdateDocument(ec, ctx, commit, &caret, &have_caret);
+    return S_OK;
+  });
+  if (hr == TF_E_SYNCHRONOUS || FAILED(hr)) {
+    ComPtr<TextService> self(this);  // 异步会话执行前保持文本服务存活
+    EditSession::Run(ctx, client_id_, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
+                     [this, self, hold, commit](TfEditCookie ec) {
+                       if (!thread_mgr_) return S_OK;  // 已停用
+                       RECT rc = {};
+                       bool ok = false;
+                       UpdateDocument(ec, hold.Get(), commit, &rc, &ok);
+                       if (engine_.composing() && ok) candidates_.Show(engine_.context(), settings_, rc);
+                       else if (!engine_.composing()) candidates_.Hide();
+                       return S_OK;
+                     });
+    return;
+  }
+
+  if (engine_.composing()) {
+    if (!have_caret) {
+      POINT pt;
+      GetCaretPos(&pt);
+      ClientToScreen(GetFocus(), &pt);
+      caret = {pt.x, pt.y, pt.x + 1, pt.y + 20};
+    }
+    candidates_.Show(engine_.context(), settings_, caret);
+  } else {
+    candidates_.Hide();
+  }
+}
+
+void TextService::UpdateDocument(TfEditCookie ec, ITfContext* ctx, const std::wstring& commit, RECT* caret,
+                                 bool* have_caret) {
+  if (!commit.empty()) {
+    if (composition_ || StartComposition(ec, ctx)) {
+      SetCompositionText(ec, ctx, commit, false);
+      EndComposition(ec, ctx);
+    }
+  }
+  if (engine_.composing()) {
+    if (!composition_) StartComposition(ec, ctx);
+    if (composition_) {
+      SetCompositionText(ec, ctx, Utf8ToWide(engine_.context().preedit), true);
+      *have_caret = CaretRect(ec, ctx, caret);
+    }
+  } else if (composition_) {
+    SetCompositionText(ec, ctx, L"", false);
+    EndComposition(ec, ctx);
+  }
+}
+
+bool TextService::StartComposition(TfEditCookie ec, ITfContext* ctx) {
+  ComPtr<ITfInsertAtSelection> ins;
+  ComPtr<ITfContextComposition> cc;
+  ComPtr<ITfRange> range;
+  if (FAILED(ctx->QueryInterface(__uuidof(ITfInsertAtSelection), reinterpret_cast<void**>(ins.Put()))) ||
+      FAILED(ctx->QueryInterface(__uuidof(ITfContextComposition), reinterpret_cast<void**>(cc.Put()))))
+    return false;
+  if (FAILED(ins->InsertTextAtSelection(ec, TF_IAS_QUERYONLY, nullptr, 0, range.Put())) || !range)
+    return false;
+  ComPtr<ITfComposition> comp;
+  if (FAILED(cc->StartComposition(ec, range.Get(), static_cast<ITfCompositionSink*>(this), comp.Put())) ||
+      !comp)
+    return false;
+  composition_ = comp;
+  composition_context_ = ctx;
+  // 选区放到组字区域上
+  TF_SELECTION sel = {};
+  sel.range = range.Get();
+  sel.style.ase = TF_AE_NONE;
+  sel.style.fInterimChar = FALSE;
+  ctx->SetSelection(ec, 1, &sel);
+  return true;
+}
+
+void TextService::SetCompositionText(TfEditCookie ec, ITfContext* ctx, const std::wstring& text, bool attr) {
+  ComPtr<ITfRange> range;
+  if (!composition_ || FAILED(composition_->GetRange(range.Put())) || !range) return;
+  range->SetText(ec, 0, text.c_str(), static_cast<LONG>(text.size()));
+
+  ComPtr<ITfProperty> prop;
+  if (SUCCEEDED(ctx->GetProperty(kPropAttribute, prop.Put())) && prop) {
+    if (attr && input_attr_atom_ != TF_INVALID_GUIDATOM && !text.empty()) {
+      VARIANT v;
+      VariantInit(&v);
+      v.vt = VT_I4;
+      v.lVal = static_cast<LONG>(input_attr_atom_);
+      prop->SetValue(ec, range.Get(), &v);
+    } else {
+      prop->Clear(ec, range.Get());
+    }
+  }
+
+  // 光标放在组字串末尾
+  ComPtr<ITfRange> end;
+  if (SUCCEEDED(range->Clone(end.Put()))) {
+    end->Collapse(ec, TF_ANCHOR_END);
+    TF_SELECTION sel = {};
+    sel.range = end.Get();
+    sel.style.ase = TF_AE_NONE;
+    sel.style.fInterimChar = FALSE;
+    ctx->SetSelection(ec, 1, &sel);
+  }
+}
+
+void TextService::EndComposition(TfEditCookie ec, ITfContext* ctx) {
+  if (!composition_) return;
+  ComPtr<ITfRange> range;
+  ComPtr<ITfProperty> prop;
+  if (SUCCEEDED(composition_->GetRange(range.Put())) && range &&
+      SUCCEEDED(ctx->GetProperty(kPropAttribute, prop.Put())) && prop)
+    prop->Clear(ec, range.Get());
+  composition_->EndComposition(ec);
+  composition_.Reset();
+  composition_context_.Reset();
+}
+
+bool TextService::CaretRect(TfEditCookie ec, ITfContext* ctx, RECT* rc) {
+  ComPtr<ITfRange> range;
+  ComPtr<ITfContextView> view;
+  if (!composition_ || FAILED(composition_->GetRange(range.Put())) || !range ||
+      FAILED(ctx->GetActiveView(view.Put())) || !view)
+    return false;
+  // 用组字串开头定位候选窗（跟 UI 稿一致：候选窗左边对齐组字串）
+  ComPtr<ITfRange> start;
+  if (FAILED(range->Clone(start.Put()))) return false;
+  start->Collapse(ec, TF_ANCHOR_START);
+  BOOL clipped = FALSE;
+  RECT r = {};
+  if (FAILED(view->GetTextExt(ec, start.Get(), &r, &clipped))) return false;
+  if (r.left == 0 && r.top == 0 && r.right == 0 && r.bottom == 0) {
+    if (FAILED(view->GetTextExt(ec, range.Get(), &r, &clipped))) return false;
+  }
+  if (r.bottom <= r.top) return false;
+  *rc = r;
+  return true;
+}
+
+STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie, ITfComposition*) {
+  // 应用强制结束了组字（例如鼠标点到别处）
+  composition_.Reset();
+  composition_context_.Reset();
+  engine_.Reset();
+  candidates_.Hide();
+  return S_OK;
+}
+
+// ---------------------------------------------------------------- 显示属性
+
+STDMETHODIMP TextService::EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo** out) {
+  if (!out) return E_INVALIDARG;
+  *out = new wubi_tsf::EnumDisplayAttributeInfo();
+  return S_OK;
+}
+
+STDMETHODIMP TextService::GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** out) {
+  if (!out) return E_INVALIDARG;
+  *out = nullptr;
+  if (!IsEqualGUID(guid, GUID_WubiDisplayAttrInput)) return E_INVALIDARG;
+  *out = new DisplayAttributeInfo();
+  return S_OK;
+}
+
+}  // namespace wubi_tsf

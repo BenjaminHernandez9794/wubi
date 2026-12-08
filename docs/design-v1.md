@@ -76,3 +76,15 @@ wubi-ime/
 
 ## 备选路线
 基于 RIME（小狼毫 Weasel）定制一个五笔86+拼音混输方案：几天可用，但定制深度受限于 RIME。
+
+## 附：第二阶段实现记录（2026-12-08）
+
+- UI 按 `design/ui-v1`（清新薄荷风）实现：分层窗口（WS_EX_LAYERED | NOACTIVATE | TOPMOST），Direct2D DC 渲染目标画到 32 位 DIB，再 UpdateLayeredWindow，按显示器 DPI 缩放；阴影用多层渐淡圆角矩形近似。
+- 组字：ITfContextComposition 组字 + 自定义显示属性（薄荷色点线下划线）；按键回调里同步编辑会话，鼠标点击/托盘切换走异步会话。
+- 中英：单按 Shift 切换（组字中编码原样上屏），与系统 GUID_COMPARTMENT_KEYBOARD_OPENCLOSE 同步。
+- 快捷键（变更）：Ctrl+Shift+1/2/3 切模式、Ctrl+. 中英文标点、Shift+空格 全/半角。
+- 方向键（变更）：横排 ←→ 移高亮、↑↓ 翻页；竖排相反。
+- 托盘：GUID_LBI_INPUTMODE 按钮，动态绘制图标（五/混/拼/英），右键菜单。
+- 设置存 HKCU\Software\WubiIME（Mode、ChinesePunct、FullShape、Vertical、PageSize、FontSize、Theme）。
+- 引擎新增 WouldHandle()（OnTestKeyDown 不改状态地判断是否吃键）、TakeRawInput()。
+- 延后：悬浮状态条与切换提示、设置程序、UIless 模式（全屏游戏）。
