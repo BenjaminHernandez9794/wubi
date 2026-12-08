@@ -29,7 +29,7 @@ tsf/                      Windows TSF 前端（wubi_tsf.dll）
   tsf_compat.h            补齐 mingw 头文件缺的 TSF 接口
 installer/                install.bat / uninstall.bat（PowerShell，需管理员）
 tools/wubi_cli.cpp        命令行测试工具
-tools/wubi_settings.cpp   设置程序 wubi_settings.exe（常规 / 外观 / 用户词库 / 关于）
+tools/wubi_settings.cpp   设置程序 wubi_settings.exe（Direct2D 自绘薄荷风：常规 / 外观 / 用户词库 / 快捷键与快捷输入 / 关于，设计稿 docs/design/settings-v1.png）
 tools/tsf_preview.cpp     候选窗渲染预览（输出 BMP，调试 UI 用）
 tests/engine_tests.cpp    单元测试
 .github/workflows/build.yml  Windows (MSVC x64/x86) 自动构建

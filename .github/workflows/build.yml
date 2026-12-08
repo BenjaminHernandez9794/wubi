@@ -79,9 +79,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          awk '/^---$/{exit} {print}' docs/release-notes.md > notes.md   # 只取最新版本一节
           (cd art/wubi-ime-windows && zip -qr "../../wubi-ime-windows-${GITHUB_REF_NAME}.zip" .)
           gh release create "$GITHUB_REF_NAME" art/wubi-ime-setup/*.exe "wubi-ime-windows-${GITHUB_REF_NAME}.zip" \
-            --title "五笔拼音混输 ${GITHUB_REF_NAME}" --notes-file docs/release-notes.md
+            --title "五笔拼音混输 ${GITHUB_REF_NAME}" --notes-file notes.md
 
   linux:
     runs-on: ubuntu-latest
