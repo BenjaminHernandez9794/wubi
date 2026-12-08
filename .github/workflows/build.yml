@@ -2,6 +2,8 @@ name: build
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -61,6 +63,25 @@ jobs:
         with:
           name: wubi-ime-setup
           path: wubi-ime-setup-*.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd art/wubi-ime-windows && zip -qr "../../wubi-ime-windows-${GITHUB_REF_NAME}.zip" .)
+          gh release create "$GITHUB_REF_NAME" art/wubi-ime-setup/*.exe "wubi-ime-windows-${GITHUB_REF_NAME}.zip" \
+            --title "五笔拼音混输 ${GITHUB_REF_NAME}" --notes-file docs/release-notes.md
 
   linux:
     runs-on: ubuntu-latest
