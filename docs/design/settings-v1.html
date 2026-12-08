@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --mint:#2DB39E; --mint-deep:#127D6C; --mint-soft:#E3F6F1; --mint-line:#BFE9DF;
+    --ink:#22313F; --ink2:#5B6B7A; --muted:#9AA7B4;
+    --bg:#FFFFFF; --line:#E8EEF2; --paper:#F4F8F7; --side:#EEF5F3;
+    --shadow:0 18px 48px rgba(34,49,63,.16), 0 2px 6px rgba(34,49,63,.08);
+    --font:"Microsoft YaHei UI","Noto Sans CJK SC","PingFang SC",sans-serif;
+  }
+  .dark{
+    --mint:#5FE0C6; --mint-deep:#5FE0C6; --mint-soft:#1F4A43; --mint-line:#2E6A60;
+    --ink:#E7EEF0; --ink2:#A9B8BF; --muted:#6F818A;
+    --bg:#1F2A30; --line:#2E3B42; --paper:#172126; --side:#1A252A;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#DCE6E3;font-family:var(--font);color:#22313F;padding:36px}
+  h1{font-size:22px;margin:0 0 6px}
+  .sub{color:#5B6B7A;font-size:13px;margin-bottom:26px}
+  .grid{display:grid;grid-template-columns:repeat(2,780px);gap:34px 40px}
+  .cap{font-size:13px;color:#5B6B7A;margin:0 0 10px 4px}
+  .cap b{color:#127D6C}
+
+  .win{width:780px;height:560px;border-radius:12px;overflow:hidden;box-shadow:var(--shadow);
+       background:var(--bg);color:var(--ink);display:flex;flex-direction:column;border:1px solid rgba(0,0,0,.06)}
+  .title{height:38px;display:flex;align-items:center;padding:0 0 0 16px;font-size:12.5px;color:var(--ink2);
+         background:var(--side);border-bottom:1px solid var(--line)}
+  .title .ctl{margin-left:auto;display:flex}
+  .title .ctl span{width:46px;height:38px;display:flex;align-items:center;justify-content:center;color:var(--ink2);font-size:13px}
+  .body{flex:1;display:flex;min-height:0}
+
+  .side{width:184px;background:var(--side);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column}
+  .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 20px}
+  .logo{width:34px;height:34px;border-radius:9px;background:var(--mint);color:#fff;font-weight:700;font-size:18px;
+        display:flex;align-items:center;justify-content:center}
+  .dark .logo{color:#10201C}
+  .brand .n{font-size:14px;font-weight:600}
+  .brand .v{font-size:11.5px;color:var(--muted)}
+  .nav a{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:8px;font-size:13.5px;color:var(--ink2);margin-bottom:2px;position:relative}
+  .nav a.on{background:var(--mint-soft);color:var(--mint-deep);font-weight:600}
+  .nav a.on:before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--mint)}
+  .ic{width:16px;height:16px;flex:none}
+  .side .foot{margin-top:auto;font-size:11.5px;color:var(--muted);padding:0 10px;line-height:1.6}
+
+  .main{flex:1;display:flex;flex-direction:column;background:var(--paper);min-width:0}
+  .scroll{flex:1;padding:20px 26px 10px;overflow:hidden}
+  .ph{font-size:18px;font-weight:600;margin:0 0 4px}
+  .pd{font-size:12.5px;color:var(--ink2);margin-bottom:16px}
+  .card{background:var(--bg);border:1px solid var(--line);border-radius:12px;margin-bottom:14px}
+  .gt{font-size:12px;color:var(--muted);margin:0 0 7px 4px;letter-spacing:.5px}
+  .row{display:flex;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line)}
+  .row:first-child{border-top:0}
+  .row .t{font-size:13.5px}
+  .row .d{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .row .r{margin-left:auto;padding-left:16px;flex:none}
+
+  .seg{display:flex;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:3px}
+  .seg span{padding:5px 13px;font-size:12.5px;color:var(--ink2);border-radius:6px}
+  .seg span.on{background:var(--bg);color:var(--mint-deep);font-weight:600;box-shadow:0 1px 3px rgba(34,49,63,.12)}
+  .dark .seg span.on{background:var(--mint-soft)}
+  .sel{min-width:150px;height:32px;border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;
+       padding:0 10px;font-size:12.5px;background:var(--bg);color:var(--ink)}
+  .sel:after{content:"";margin-left:auto;width:7px;height:7px;border-right:1.6px solid var(--ink2);border-bottom:1.6px solid var(--ink2);transform:rotate(45deg) translateY(-2px)}
+  .tg{width:40px;height:22px;border-radius:11px;background:#CFD7DE;position:relative}
+  .dark .tg{background:#3A4A52}
+  .tg:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .tg.on{background:var(--mint)}
+  .tg.on:after{left:21px}
+  .dark .tg.on:after{background:#10201C}
+  .num{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;height:32px;background:var(--bg)}
+  .num span{width:30px;text-align:center;color:var(--ink2);font-size:15px}
+  .num b{width:34px;text-align:center;font-size:13px;font-weight:600;border-left:1px solid var(--line);border-right:1px solid var(--line);line-height:30px}
+
+  .bar{height:60px;display:flex;align-items:center;gap:10px;padding:0 26px;border-top:1px solid var(--line);background:var(--bg)}
+  .bar .link{font-size:12.5px;color:var(--ink2)}
+  .bar .tip{font-size:12px;color:var(--muted)}
+  .btn{height:34px;padding:0 20px;border-radius:8px;font-size:13px;display:flex;align-items:center;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  .btn.pri{background:var(--mint);border-color:var(--mint);color:#fff;font-weight:600}
+  .dark .btn.pri{color:#10201C}
+  .btn.ghost{border-color:var(--mint-line);color:var(--mint-deep);background:var(--mint-soft)}
+  .ml{margin-left:auto}
+
+  /* 词库 */
+  .tools{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+  .search{flex:1;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg);display:flex;align-items:center;padding:0 10px;gap:8px;font-size:12.5px;color:var(--muted)}
+  .add{display:flex;height:34px;border:1.5px solid var(--mint);border-radius:8px;overflow:hidden;background:var(--bg)}
+  .add input{border:0;outline:0;width:150px;padding:0 10px;font:inherit;font-size:12.5px;color:var(--muted);background:transparent}
+  .add span{background:var(--mint);color:#fff;font-size:12.5px;font-weight:600;padding:0 14px;display:flex;align-items:center}
+  .tbl{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .tr{display:grid;grid-template-columns:1.6fr 1fr 1.6fr .6fr 40px;align-items:center;height:40px;padding:0 14px;font-size:13px;border-top:1px solid var(--line)}
+  .tr.h{height:34px;font-size:11.5px;color:var(--muted);border-top:0;background:var(--paper)}
+  .tr.s{background:var(--mint-soft)}
+  .code{font-family:Consolas,"Noto Sans Mono",monospace;color:var(--mint-deep);font-size:12.5px}
+  .pyc{color:var(--ink2);font-size:12px}
+  .cnt{color:var(--ink2);font-size:12.5px}
+  .chip{font-size:10.5px;padding:1px 6px;border-radius:4px;background:var(--mint-soft);color:var(--mint-deep);margin-left:6px}
+  .chip.g{background:var(--paper);color:var(--muted);border:1px solid var(--line)}
+  .del{color:var(--muted);text-align:center}
+  .stats{display:flex;gap:12px;margin-bottom:12px}
+  .stat{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+  .stat b{font-size:20px;color:var(--mint-deep);display:block}
+  .stat span{font-size:11.5px;color:var(--muted)}
+
+  /* 外观预览 */
+  .pv{background:linear-gradient(135deg,#EAF3F0,#F7FAF9);border-bottom:1px solid var(--line);padding:18px 16px 20px;border-radius:12px 12px 0 0}
+  .cand{display:inline-block;background:#fff;border-radius:12px;box-shadow:0 8px 24px rgba(34,49,63,.12),0 1px 3px rgba(34,49,63,.08);padding:8px 10px 9px;font-size:13px}
+  .cand .pe{color:#22313F;padding:0 6px 6px;border-bottom:1px solid #E8EEF2;margin-bottom:6px;font-size:13px}
+  .cand .pe i{display:inline-block;width:1.5px;height:14px;background:#2DB39E;vertical-align:-2px;margin-left:1px}
+  .cand .it{display:inline-flex;align-items:baseline;gap:4px;padding:4px 9px;border-radius:8px;color:#22313F}
+  .cand .it.on{background:#E3F6F1;color:#127D6C}
+  .cand .it small{color:#9AA7B4;font-size:11px}
+  .cand .it em{font-style:normal;font-size:17px}
+  .cand .it.on small{color:#2DB39E}
+  .cand .it u{text-decoration:none;color:#2DB39E;font-size:11px}
+  .swatches{display:flex;gap:10px}
+  .sw{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
+  .sw.on{box-shadow:0 0 0 2px var(--mint)}
+  .note{font-size:12px;color:#5B6B7A;margin-top:26px;line-height:1.8;max-width:1600px}
+  .note b{color:#127D6C}
+</style>
+</head>
+<body>
+<h1>设置程序 · 清新薄荷风（v1 设计稿）</h1>
+<div class="sub">与候选窗、状态条同一套配色：主色 #2DB39E，高亮底 #E3F6F1，高亮字 #127D6C，圆角 12/8，微软雅黑 UI。窗口 780×560（100% 缩放）。</div>
+
+<div class="grid" id="grid"></div>
+
+<div class="note">
+<b>设计要点：</b>① 左侧竖向导航代替系统标签页，选中项薄荷浅底 + 左侧 3px 主色条；
+② 设置按“输入 / 候选 / 标点与符号 / 智能”分组成白色圆角卡片，每行左边是名称和一句说明，右边是控件；
+③ 勾选框全部换成薄荷色开关，模式用分段按钮，候选数用步进器；
+④ 改动即时生效（输入法本来就会自动读取），底部只留“恢复默认”和“完成”，不再有确定/取消/应用三个按钮；
+⑤ 用户词库页加搜索、统计卡和“输入新词 + 添加”组合框，五笔编码用主色等宽字，来源用小标签区分（自动/手动/导入）；
+⑥ 外观页顶部是候选窗实时预览，改字号、横竖排、主题立刻看到效果；
+⑦ 深色模式跟随系统，配色与候选窗深色版一致。
+</div>
+
+<script>
+const icons={
+ gen:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 7h6M5 10h4"/></svg>',
+ look:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg>',
+ dict:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3.5A1.5 1.5 0 0 1 4.5 2H13v10H4.5A1.5 1.5 0 0 0 3 13.5z"/><path d="M3 13.5A1.5 1.5 0 0 0 4.5 15H13"/></svg>',
+ key:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="4" width="13" height="8.5" rx="2"/><path d="M4 7h1M7 7h1M10 7h1M5 9.8h6"/></svg>',
+ info:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 5v.01"/></svg>',
+ search:'<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>'
+};
+function side(on){
+  const items=[['gen','常规'],['look','外观'],['dict','用户词库'],['key','快捷键与快捷输入'],['info','关于']];
+  return `<div class="side"><div class="brand"><div class="logo">五</div><div><div class="n">五笔拼音混输</div><div class="v">v0.3.0</div></div></div>
+  <div class="nav">${items.map(([k,t])=>`<a class="${k===on?'on':''}">${icons[k]}${t}</a>`).join('')}</div>
+  <div class="foot">设置改完立即生效<br>不用重启程序</div></div>`;
+}
+function row(t,d,ctl){return `<div class="row"><div><div class="t">${t}</div>${d?`<div class="d">${d}</div>`:''}</div><div class="r">${ctl}</div></div>`}
+const tg=on=>`<div class="tg ${on?'on':''}"></div>`;
+const seg=(a,i)=>`<div class="seg">${a.map((x,k)=>`<span class="${k===i?'on':''}">${x}</span>`).join('')}</div>`;
+const sel=t=>`<div class="sel">${t}</div>`;
+function bar(){return `<div class="bar"><span class="link">恢复默认</span><span class="tip ml">所有改动已自动保存</span><span class="btn pri">完成</span></div>`}
+function win(cls,title,sideOn,content,barHtml){
+  return `<div class="win ${cls}"><div class="title">五笔拼音混输 设置<div class="ctl"><span>—</span><span>☐</span><span>✕</span></div></div>
+  <div class="body">${side(sideOn)}<div class="main"><div class="scroll">${content}</div>${barHtml===undefined?bar():barHtml}</div></div></div>`;
+}
+const general=`<div class="ph">常规</div><div class="pd">输入方式和候选规则</div>
+ <div class="gt">输入</div>
+ <div class="card">
+  ${row('输入模式','Ctrl+Shift+1 / 2 / 3 快速切换',seg(['纯五笔','五笔拼音混输','纯拼音'],1))}
+  ${row('候选字符集','GBK 覆盖绝大多数常用字和人名用字',sel('GBK（推荐）'))}
+  ${row('每页候选数','',`<div class="num"><span>−</span><b>5</b><span>+</span></div>`)}
+ </div>
+ <div class="gt">五笔</div>
+ <div class="card">
+  ${row('四码唯一时自动上屏','',tg(1))}
+  ${row('五码顶字','打第五码时首选自动上屏',tg(1))}
+  ${row('逐码提示后续编码','',tg(1))}
+ </div>`;
+const generalDark=`<div class="ph">常规</div><div class="pd">输入方式和候选规则</div>
+ <div class="gt">智能</div>
+ <div class="card">
+  ${row('自动造词','拼音整句、分段选出的词加入用户词库',tg(1))}
+  ${row('拼音候选按使用次数排序','',tg(1))}
+  ${row('五笔候选按使用次数排序','默认关，保持固定码位',tg(0))}
+  ${row('密码、邮箱、数字框自动用英文','',tg(1))}
+  ${row('网址栏也自动用英文','',tg(0))}
+ </div>
+ <div class="gt">标点与符号</div>
+ <div class="card">
+  ${row('数字后的 . , : 保持英文','3.14、1,000、12:30',tg(1))}
+ </div>`;
+const dict=`<div class="ph">用户词库</div><div class="pd">自动造的词和你手动加的词，所有程序共用</div>
+ <div class="stats"><div class="stat"><b>128</b><span>个词</span></div><div class="stat"><b>96</b><span>自动造词</span></div><div class="stat"><b>32</b><span>手动添加 / 导入</span></div></div>
+ <div class="tools"><div class="search">${icons.search}搜索词语或编码</div>
+  <div class="add"><input value="输入新词，自动生成编码"><span>添加</span></div></div>
+ <div class="tbl">
+  <div class="tr h"><span>词语</span><span>五笔编码</span><span>拼音</span><span>次数</span><span></span></div>
+  <div class="tr"><span>今天天气很好<span class="chip">自动</span></span><span class="code">wggv</span><span class="pyc">jintiantianqihenhao</span><span class="cnt">12</span><span class="del">✕</span></div>
+  <div class="tr s"><span>五笔输入法<span class="chip g">手动</span></span><span class="code">gtli</span><span class="pyc">—</span><span class="cnt">8</span><span class="del">✕</span></div>
+  <div class="tr"><span>薄荷绿<span class="chip">自动</span></span><span class="code">aixx</span><span class="pyc">bohelv</span><span class="cnt">5</span><span class="del">✕</span></div>
+  <div class="tr"><span>项目进度表<span class="chip g">导入</span></span><span class="code">aflg</span><span class="pyc">—</span><span class="cnt">3</span><span class="del">✕</span></div>
+  <div class="tr"><span>输入框类型感知<span class="chip">自动</span></span><span class="code">lwtt</span><span class="pyc">shurukuangleixing…</span><span class="cnt">1</span><span class="del">✕</span></div>
+ </div>`;
+const dictBar=`<div class="bar"><span class="btn">导入…</span><span class="btn">导出…</span><span class="link" style="margin-left:6px">清空</span><span class="btn pri ml">完成</span></div>`;
+const look=`<div class="ph">外观</div><div class="pd">候选窗和状态条的样子</div>
+ <div class="card">
+  <div class="pv"><div class="cand"><div class="pe">wq<i></i></div>
+   <span class="it on"><small>1</small><em>你</em></span><span class="it"><small>2</small><em>低</em><u>a</u></span><span class="it"><small>3</small><em>爷</em><u>b</u></span><span class="it"><small>4</small><em>伱</em><u>b</u></span><span class="it"><small>5</small><em>爸</em><u>c</u></span></div></div>
+  ${row('候选排列','',seg(['横排','竖排'],0))}
+  ${row('颜色主题','',seg(['跟随系统','浅色','深色'],0))}
+  ${row('候选字号','',`<div class="num"><span>−</span><b>18</b><span>+</span></div>`)}
+ </div>
+ <div class="card">
+  ${row('悬浮状态条','可拖动，点击切换中英、全半角、标点、模式',tg(0))}
+  ${row('切换时在光标旁提示','',tg(1))}
+ </div>`;
+const cells=[
+ ['<b>常规</b> · 浅色',win('','', 'gen',general)],
+ ['<b>用户词库</b> · 浅色',win('','', 'dict',dict,dictBar)],
+ ['<b>外观</b> · 候选窗实时预览',win('','', 'look',look)],
+ ['<b>常规（向下滚动）</b> · 深色模式',win('dark','', 'gen',generalDark)],
+];
+document.getElementById('grid').innerHTML=cells.map(([c,w])=>`<div><div class="cap">${c}</div>${w}</div>`).join('');
+</script>
+</body>
+</html>
