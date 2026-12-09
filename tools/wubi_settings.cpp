@@ -102,7 +102,9 @@ constexpr float kPad = 26;
 constexpr float kScrollH = kWinH - kBarH;
 
 HINSTANCE g_inst;
-HWND g_main, g_search, g_new_word;
+HWND g_main, g_search, g_new_word, g_mirror;
+D2D1_RECT_F g_mirror_box = {};  // 关于页镜像地址输入框（DIP，含滚动偏移）
+bool g_mirror_drawn = false;
 HFONT g_edit_font;
 HBRUSH g_edit_brush;
 float g_scale = 1;
@@ -149,10 +151,10 @@ UINT_PTR kToastTimer = 7;
 enum Field {
   fAutoCommit = 1, fFifth, fEmptyClear, fPrefixHints, fPinyinHint, fCommaPaging, fPunct, fFullShape,
   fLearn, fAdaptivePinyin, fAdaptiveWubi, fTempPinyin, fSmartPunct, fShortcuts, fScope, fScopeUrl,
-  fStatusBar, fSwitchHint, fTraditional,
+  fStatusBar, fSwitchHint, fTraditional, fAutoUpdate,
   fMode = 50, fVertical, fTheme, fPageSize, fFontSize, fCharset,
 };
-enum BtnId { bDone = 1, bDefaults, bImport, bExport, bClear };
+enum BtnId { bDone = 1, bDefaults, bImport, bExport, bClear, bCheckUpdate };
 
 bool* BoolField(int f) {
   Settings& s = g_settings;
@@ -176,6 +178,7 @@ bool* BoolField(int f) {
     case fStatusBar: return &s.show_status_bar;
     case fSwitchHint: return &s.switch_hint;
     case fTraditional: return &s.traditional;
+    case fAutoUpdate: return &s.auto_update;
   }
   return nullptr;
 }
@@ -656,10 +659,34 @@ float DrawAbout(float y) {
   Text(L"版本 " + W(WUBI_VERSION_STR), R(g_cx + 92, y + 54, 300, 20), 12.5f, P->ink2);
   Text(L"github.com/BenjaminHernandez9794/wubi", R(g_cx + 92, y + 76, 400, 20), 12, P->muted, false, kLeft, true);
   y += 134;
+  y = GroupTitle(y, L"软件更新");
+  std::wstring last = L"还没有检查过";
+  if (ULONGLONG t = ReadSettingQword(L"LastUpdateCheck")) {
+    FILETIME ft = {static_cast<DWORD>(t), static_cast<DWORD>(t >> 32)}, lt;
+    SYSTEMTIME st;
+    FileTimeToLocalFileTime(&ft, &lt);
+    FileTimeToSystemTime(&lt, &st);
+    wchar_t buf[64];
+    swprintf(buf, 64, L"上次检查：%04d-%02d-%02d %02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+    last = buf;
+  }
+  y = Card(y, {
+      Tg(L"每天自动检查更新", L"有新版本时弹窗询问，确认后下载并安装", fAutoUpdate),
+      {L"GitHub 镜像", L"访问 GitHub 慢时填写，留空为直连",
+       [&](float r, float cy) {
+         g_mirror_box = R(r - 236, cy - 17, 236, 34);
+         bool focus = GetFocus() == g_mirror;
+         Fill(g_mirror_box, 8, P->bg);
+         Stroke(g_mirror_box, 8, focus ? P->mint : P->line, focus ? 1.5f : 1.f);
+         g_mirror_drawn = true;
+       }},
+      {L"检查更新", last, [&](float r, float cy) { Button(R(r - 96, cy - 17, 96, 34), bCheckUpdate, L"立即检查", false); }},
+  });
   y = GroupTitle(y, L"开源数据");
   std::vector<RowSpec> rows = {
       {L"五笔码表", L"极点五笔 86 版（MIT）", nullptr},
       {L"拼音词库", L"rime pinyin_simp（Apache-2.0）", nullptr},
+      {L"繁简转换", L"OpenCC（Apache-2.0）", nullptr},
       {L"用户词库位置", L"%APPDATA%\\WubiIME\\user_dict.txt", nullptr},
   };
   return Card(y, rows);
@@ -963,6 +990,7 @@ void Paint() {
     g_rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
   }
   g_hits.clear();
+  g_mirror_drawn = false;
   g_rt->BeginDraw();
   g_rt->Clear(Hex(P->paper));
   DrawSide();
@@ -998,6 +1026,22 @@ void Paint() {
   DrawBar();
   HRESULT hr = g_rt->EndDraw();
   if (hr == static_cast<HRESULT>(D2DERR_RECREATE_TARGET)) { g_brush.Reset(); g_rt.Reset(); }
+
+  // 镜像输入框跟着滚动；滚出可视区就藏起来
+  if (g_mirror) {
+    bool vis = g_page == kAbout && g_mirror_drawn && g_mirror_box.top >= 0 && g_mirror_box.bottom <= kScrollH;
+    if (vis) {
+      D2D1_RECT_F r = g_mirror_box;
+      int eh = static_cast<int>(std::round(20 * g_scale));
+      int x = static_cast<int>(std::round((r.left + 10) * g_scale));
+      int w = static_cast<int>(std::round((r.right - r.left - 20) * g_scale));
+      int ey = static_cast<int>(std::round(((r.top + r.bottom) / 2) * g_scale)) - eh / 2;
+      SetWindowPos(g_mirror, nullptr, x, ey, w, eh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else if (IsWindowVisible(g_mirror)) {
+      if (GetFocus() == g_mirror) SetFocus(g_main);
+      ShowWindow(g_mirror, SW_HIDE);
+    }
+  }
 
   // 重绘后恢复悬停下标
   g_hover = -1;
@@ -1070,6 +1114,7 @@ void OnClick(const Hit& h) {
             d.status_y = s.status_y;
             s = d;
             Save();
+            SetWindowTextW(g_mirror, L"");
             UpdateTheme();
             Toast(L"已恢复默认设置");
           }
@@ -1077,6 +1122,15 @@ void OnClick(const Hit& h) {
         case bImport: ImportWords(); return;
         case bExport: ExportWords(); return;
         case bClear: ClearWords(); return;
+        case bCheckUpdate: {
+          std::wstring exe = ExeDir() + L"\\wubi_update.exe";
+          if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES ||
+              reinterpret_cast<INT_PTR>(ShellExecuteW(g_main, L"open", exe.c_str(), L"--check", nullptr, SW_SHOWNORMAL)) <= 32)
+            Toast(L"找不到更新程序 wubi_update.exe，请重新安装");
+          else
+            Toast(L"正在检查更新…");
+          return;
+        }
       }
       break;
   }
@@ -1180,6 +1234,14 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_COMMAND:
       if (reinterpret_cast<HWND>(lp) == g_search && HIWORD(wp) == EN_CHANGE) FilterWords();
+      if (reinterpret_cast<HWND>(lp) == g_mirror && HIWORD(wp) == EN_CHANGE) {
+        wchar_t buf[512] = {};
+        GetWindowTextW(g_mirror, buf, 512);
+        if (g_settings.update_mirror != buf) {
+          g_settings.update_mirror = buf;
+          Save();
+        }
+      }
       if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) Invalidate();
       return 0;
     case WM_CTLCOLOREDIT: {
@@ -1282,6 +1344,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
                            wa.top + (wa.bottom - wa.top - wh) / 2, ww, wh, nullptr, nullptr, inst, nullptr);
   g_search = MakeEdit(L"搜索词语或编码");
   g_new_word = MakeEdit(L"输入新词");
+  g_mirror = MakeEdit(L"例如 https://ghfast.top/");
+  SetWindowTextW(g_mirror, g_settings.update_mirror.c_str());
   UpdateTheme();
   ShowPage(kGeneral);
   ShowWindow(g_main, show);
@@ -1289,7 +1353,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   MSG m;
   while (GetMessageW(&m, nullptr, 0, 0)) {
     if (m.message == WM_KEYDOWN && m.hwnd == g_new_word && m.wParam == VK_RETURN) { AddWord(); continue; }
-    if (m.message == WM_KEYDOWN && (m.hwnd == g_new_word || m.hwnd == g_search) && m.wParam == VK_ESCAPE) {
+    if (m.message == WM_KEYDOWN && (m.hwnd == g_new_word || m.hwnd == g_search || m.hwnd == g_mirror) &&
+        (m.wParam == VK_ESCAPE || (m.hwnd == g_mirror && m.wParam == VK_RETURN))) {
       SetFocus(g_main);
       continue;
     }

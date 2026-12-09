@@ -181,6 +181,7 @@ void LangBarButton::ShowMenu(POINT pt) {
   AppendMenuW(m, MF_STRING | check(s.show_status_bar), kMenuStatusBar, L"显示状态条");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, kMenuSettings, L"设置和词库…");
+  AppendMenuW(m, MF_STRING, kMenuCheckUpdate, L"检查更新…");
   HWND owner = owner_->menu_owner();
   UINT cmd = static_cast<UINT>(TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
                                                        TPM_BOTTOMALIGN, pt.x, pt.y, owner, nullptr));

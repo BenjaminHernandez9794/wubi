@@ -99,6 +99,15 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 - 词库、造词、调频仍按简体记录，开关繁体不影响词库
 - 字形为 OpenCC 通用繁体（不做台湾/香港用字转换）
 
+## 在线更新
+
+- `wubi_update.exe`：安装程序把它写进 `HKLM\...\Run`，登录时后台启动；每小时看一次，距上次成功检查满 24 小时且设置里开着“每天自动检查更新”就联网检查
+- 检查顺序：`https://github.com/BenjaminHernandez9794/wubi/releases/latest/download/latest.json`（CI 发版时生成，可走镜像）→ 失败再直连 GitHub API `/releases/latest`
+- 有新版弹窗（立即更新 / 以后再说 / 跳过这个版本）→ 下载到 %TEMP% → 核对大小和 SHA256 → `runas` 运行 `setup.exe /S /D=安装目录`；安装程序结束旧的 wubi_update/wubi_settings，装完以普通权限重新启动 wubi_update，提示“已更新”
+- `wubi_update.exe --check`：手动检查（设置 → 关于 → 立即检查、托盘菜单“检查更新…”）
+- 镜像：设置 → 关于 → GitHub 镜像，填前缀（如 `https://ghfast.top/`），实际请求为 前缀 + 原始 GitHub 地址
+- 注册表（HKCU\Software\WubiIME）：AutoUpdate、UpdateMirror、LastUpdateCheck、SkipVersion、UpdatePending
+
 ## 快捷输入与智能处理
 
 | 输入 | 结果 |

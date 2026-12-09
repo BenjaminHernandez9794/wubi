@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "wubi/engine.h"
+#include "../tools/update_core.h"
 
 using namespace wubi;
 
@@ -344,6 +345,35 @@ int main(int argc, char** argv) {
     Type(f, "<esc>");
     f.config().traditional = false;
     CHECK_EQ(Type(f, "zhongguo<sp>"), std::string("中国"));
+  }
+
+  // ---- 在线更新：版本比较、镜像、解析
+  {
+    using namespace wubi_update;
+    CHECK(CompareVersions("0.5.0", "0.4.1") > 0);
+    CHECK(CompareVersions("v0.10.0", "0.9.9") > 0);
+    CHECK(CompareVersions("0.4.1", "v0.4.1") == 0);
+    CHECK(CompareVersions("0.4", "0.4.0") == 0);
+    CHECK(CompareVersions("0.4.1", "1.0") < 0);
+    CHECK_EQ(ApplyMirror("", "https://github.com/a"), std::string("https://github.com/a"));
+    CHECK_EQ(ApplyMirror(" ghfast.top ", "https://github.com/a"), std::string("https://ghfast.top/https://github.com/a"));
+    CHECK_EQ(ApplyMirror("https://gh.example.com/", "https://github.com/a"), std::string("https://gh.example.com/https://github.com/a"));
+    ReleaseInfo r;
+    CHECK(ParseLatestJson(R"({"version": "0.5.0", "url": "https://github.com/x/releases/download/v0.5.0/wubi-ime-setup-0.5.0.exe",
+      "size": 2452298, "sha256": "abc", "notes": "## T\n\n### 下载\n- **x.exe**：安装\n\n### 新功能\n- 自动\u66f4\u65b0 \"好\""})", &r));
+    CHECK_EQ(r.version, std::string("0.5.0"));
+    CHECK_EQ(r.size, uint64_t(2452298));
+    CHECK_EQ(r.notes, std::string("新功能\n• 自动更新 \"好\""));
+    ReleaseInfo a;
+    CHECK(ParseApiRelease(R"({"tag_name":"v0.4.1","name":"五笔 v0.4.1","assets":[
+      {"url":"u1","name":"wubi-ime-windows-v0.4.1.zip","size":3,"digest":"sha256:zz","browser_download_url":"https://g/z.zip"},
+      {"url":"u2","name":"wubi-ime-setup-0.4.1.exe","uploader":{"login":"b"},"size":2452298,"digest":"sha256:6681",
+       "browser_download_url":"https://g/s.exe"}],"body":"### 改动\r\n- 一"})", &a));
+    CHECK_EQ(a.version, std::string("0.4.1"));
+    CHECK_EQ(a.url, std::string("https://g/s.exe"));
+    CHECK_EQ(a.sha256, std::string("6681"));
+    CHECK_EQ(a.size, uint64_t(2452298));
+    CHECK_EQ(a.notes, std::string("改动\n• 一"));
   }
 
   std::cout << g_passed << " passed, " << g_failed << " failed\n";

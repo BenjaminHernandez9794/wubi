@@ -44,7 +44,7 @@ class LangBarButton : public ITfLangBarItemButton, public ITfSource {
   // 菜单命令
   enum MenuId : UINT {
     kMenuWubi = 1, kMenuMixed, kMenuPinyin, kMenuPunct, kMenuFullShape, kMenuVertical,
-    kMenuStatusBar, kMenuSettings, kMenuTraditional,
+    kMenuStatusBar, kMenuSettings, kMenuTraditional, kMenuCheckUpdate,
   };
 
  private:

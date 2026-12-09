@@ -1,6 +1,6 @@
 ; 五笔拼音混输 安装程序（NSIS 3，Unicode）
 ; 用法：makensis -DVERSION=0.3.0 -DSRC=<打包目录> -DOUT=<输出 exe> installer/wubi_ime.nsi
-; 打包目录布局：x64\wubi_tsf.dll  x86\wubi_tsf.dll  data\*  wubi_settings.exe
+; 打包目录布局：x64\wubi_tsf.dll  x86\wubi_tsf.dll  data\*  wubi_settings.exe  wubi_update.exe
 
 Unicode true
 !include "MUI2.nsh"
@@ -90,10 +90,16 @@ Section "安装"
   ${EndIf}
   !insertmacro ReplaceDll "x86"
 
+  ; 更新程序、设置程序正在运行时不能覆盖：先结束（设置是即时保存的，不会丢）
+  nsExec::Exec 'taskkill /F /IM wubi_update.exe'
+  nsExec::Exec 'taskkill /F /IM wubi_settings.exe'
+  Sleep 300
+
   SetOutPath "$INSTDIR\data"
   File "${SRC}\data\*.*"
   SetOutPath "$INSTDIR"
   File "${SRC}\wubi_settings.exe"
+  File "${SRC}\wubi_update.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; UWP 程序、开始菜单搜索在 AppContainer 里运行，需要读权限
@@ -115,6 +121,11 @@ Section "安装"
   WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "https://github.com/BenjaminHernandez9794/wubi"
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+
+  ; 自动更新：登录时启动 wubi_update.exe（常驻，每天检查一次；设置里可关）
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WubiIMEUpdate" '"$INSTDIR\wubi_update.exe"'
+  ; 现在就以普通用户身份启动（借 explorer 降权，不带参数即常驻模式）
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\wubi_update.exe"'
 SectionEnd
 
 Section "Uninstall"
@@ -132,7 +143,11 @@ Section "Uninstall"
   RMDir /REBOOTOK "$INSTDIR\x64"
   RMDir /REBOOTOK "$INSTDIR\x86"
   RMDir /r "$INSTDIR\data"
+  nsExec::Exec 'taskkill /F /IM wubi_update.exe'
+  nsExec::Exec 'taskkill /F /IM wubi_settings.exe'
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WubiIMEUpdate"
   Delete "$INSTDIR\wubi_settings.exe"
+  Delete "$INSTDIR\wubi_update.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir /REBOOTOK "$INSTDIR"
   Delete "$SMPROGRAMS\${APPNAME} 设置.lnk"

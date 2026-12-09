@@ -34,6 +34,7 @@ const char* SourceName(CandidateSource s) {
     case CandidateSource::WubiHint: return "提";
     case CandidateSource::Pinyin: return "拼";
     case CandidateSource::Sentence: return "句";
+    case CandidateSource::Completion: return "补";
   }
   return "?";
 }

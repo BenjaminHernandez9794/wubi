@@ -41,6 +41,8 @@ struct Settings {
   bool smart_punct = true;       // 数字后的 . , : 保持英文
   bool shortcuts = true;         // rq/sj/xq 日期时间、zv 符号与数字
   bool traditional = false;      // 简入繁出（Ctrl+Shift+F）
+  bool auto_update = true;       // 每天自动检查更新（wubi_update.exe）
+  std::wstring update_mirror;    // GitHub 镜像前缀，如 https://ghfast.top/（空 = 直连）
   int status_x = -1, status_y = -1;  // 状态条位置（-1 = 默认右下角）
 
   void Load();
@@ -48,6 +50,12 @@ struct Settings {
   void SaveStatusPos() const;
   void ApplyTo(wubi::Config* c) const;
 };
+
+// HKCU\Software\WubiIME 下的其他值（更新程序用：LastUpdateCheck、SkipVersion、UpdatePending）
+std::wstring ReadSettingString(const wchar_t* name);
+void WriteSettingString(const wchar_t* name, const std::wstring& v);
+ULONGLONG ReadSettingQword(const wchar_t* name);
+void WriteSettingQword(const wchar_t* name, ULONGLONG v);
 
 // 注册表键最后修改时间（设置程序改过设置后，各进程据此重新读取）
 ULONGLONG SettingsStamp();

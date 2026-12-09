@@ -31,6 +31,7 @@ jobs:
             build/Release/wubi_cli.exe
             build/Release/wubi_tsf.dll
             build/Release/wubi_settings.exe
+            build/Release/wubi_update.exe
             build/data/*.bin
 
   package:
@@ -47,6 +48,7 @@ jobs:
           cp art/build-x64/Release/wubi_tsf.dll pkg/x64/
           cp art/build-Win32/Release/wubi_tsf.dll pkg/x86/
           cp art/build-Win32/Release/wubi_settings.exe pkg/
+          cp art/build-Win32/Release/wubi_update.exe pkg/
           cp art/build-x64/data/*.bin pkg/data/
           cp installer/*.bat installer/*.ps1 pkg/
           cp data/src/LICENSE* pkg/data/ 2>/dev/null || true
@@ -81,7 +83,23 @@ jobs:
         run: |
           awk '/^---$/{exit} {print}' docs/release-notes.md > notes.md   # 只取最新版本一节
           (cd art/wubi-ime-windows && zip -qr "../../wubi-ime-windows-${GITHUB_REF_NAME}.zip" .)
-          gh release create "$GITHUB_REF_NAME" art/wubi-ime-setup/*.exe "wubi-ime-windows-${GITHUB_REF_NAME}.zip" \
+          # 在线更新读的 latest.json（releases/latest/download/latest.json）
+          python3 - <<'EOF'
+          import glob, hashlib, json, os
+          setup = glob.glob("art/wubi-ime-setup/*.exe")[0]
+          name = os.path.basename(setup)
+          tag = os.environ["GITHUB_REF_NAME"]
+          data = open(setup, "rb").read()
+          info = {
+              "version": tag.lstrip("v"),
+              "url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/{name}",
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "notes": open("notes.md", encoding="utf-8").read(),
+          }
+          json.dump(info, open("latest.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+          EOF
+          gh release create "$GITHUB_REF_NAME" art/wubi-ime-setup/*.exe "wubi-ime-windows-${GITHUB_REF_NAME}.zip" latest.json \
             --title "五笔拼音混输 ${GITHUB_REF_NAME}" --notes-file notes.md
 
   linux:

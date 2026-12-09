@@ -480,6 +480,13 @@ void TextService::ApplyMenuCommand(UINT id) {
     case LangBarButton::kMenuVertical: settings_.vertical = !settings_.vertical; break;
     case LangBarButton::kMenuStatusBar: settings_.show_status_bar = !settings_.show_status_bar; break;
     case LangBarButton::kMenuTraditional: settings_.traditional = !settings_.traditional; break;
+    case LangBarButton::kMenuCheckUpdate: {
+      std::wstring dir = ModuleDir();
+      std::wstring exe = dir + L"\\..\\wubi_update.exe";
+      if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) exe = dir + L"\\wubi_update.exe";
+      ShellExecuteW(nullptr, L"open", exe.c_str(), L"--check", nullptr, SW_SHOWNORMAL);
+      return;
+    }
     case LangBarButton::kMenuSettings: {
       std::wstring dir = ModuleDir();
       std::wstring exe = dir + L"\\..\\wubi_settings.exe";

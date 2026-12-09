@@ -114,3 +114,9 @@ wubi-ime/
 - 数据：OpenCC STCharacters + STPhrases（Apache-2.0），`data/compile_s2t.py` → `s2t.bin`（排序键值表，内存映射，可选文件）
 - 引擎 `wubi::S2T` 正向最长匹配（最长 12 字）；`Config::traditional` 开启后，`BuildContext` 只把显示用的候选和 preedit 转繁体，`ProcessKey`/`SelectOnPage`/`TakeRawInput` 转上屏文本；内部候选、用户词库、调频保持简体
 - 前端：Ctrl+Shift+F、托盘菜单“简入繁出”、设置页常规卡片开关，注册表值 `Traditional`
+
+### 2026-12-09 在线自动更新（v0.5.0）
+- 用户要求：默认每天自动检查 GitHub Releases，可关闭，可配 GitHub 镜像；有更新弹窗询问。仓库已改为公开。
+- 独立程序 `tools/wubi_update.cpp`（不放进 TSF DLL，避免在每个进程里联网）；平台无关部分在 `tools/update_core.h`（版本比较、镜像拼接、JSON 解析，单测覆盖）
+- CI 发版额外上传 latest.json（version/url/size/sha256/notes），镜像通常只转发 github.com 文件，所以优先读它，API 作后备
+- 安装：下载→校验→runas 静默安装；安装程序 taskkill 旧进程、写 Run 项、用 explorer 降权重新启动常驻进程

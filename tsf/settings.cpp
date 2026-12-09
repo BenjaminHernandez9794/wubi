@@ -21,6 +21,22 @@ void WriteDword(HKEY key, const wchar_t* name, DWORD v) {
   RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof(v));
 }
 
+std::wstring ReadString(HKEY key, const wchar_t* name, const std::wstring& def) {
+  wchar_t buf[1024];
+  DWORD size = sizeof(buf) - sizeof(wchar_t), type = 0;
+  if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(buf), &size) == ERROR_SUCCESS &&
+      type == REG_SZ) {
+    buf[size / sizeof(wchar_t)] = 0;
+    return buf;
+  }
+  return def;
+}
+
+void WriteString(HKEY key, const wchar_t* name, const std::wstring& v) {
+  RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()),
+                 static_cast<DWORD>((v.size() + 1) * sizeof(wchar_t)));
+}
+
 bool ReadBool(HKEY key, const wchar_t* name, bool def) { return ReadDword(key, name, def ? 1 : 0) != 0; }
 
 std::string ToUtf8(const std::wstring& w) {
@@ -61,6 +77,8 @@ void Settings::Load() {
   smart_punct = ReadBool(key, L"SmartPunct", smart_punct);
   shortcuts = ReadBool(key, L"Shortcuts", shortcuts);
   traditional = ReadBool(key, L"Traditional", traditional);
+  auto_update = ReadBool(key, L"AutoUpdate", auto_update);
+  update_mirror = ReadString(key, L"UpdateMirror", update_mirror);
   status_x = static_cast<int>(ReadDword(key, L"StatusX", static_cast<DWORD>(status_x)));
   status_y = static_cast<int>(ReadDword(key, L"StatusY", static_cast<DWORD>(status_y)));
   RegCloseKey(key);
@@ -96,6 +114,8 @@ void Settings::Save() const {
   WriteDword(key, L"SmartPunct", smart_punct);
   WriteDword(key, L"Shortcuts", shortcuts);
   WriteDword(key, L"Traditional", traditional);
+  WriteDword(key, L"AutoUpdate", auto_update);
+  WriteString(key, L"UpdateMirror", update_mirror);
   RegCloseKey(key);
 }
 
@@ -128,6 +148,42 @@ void Settings::ApplyTo(wubi::Config* c) const {
   c->smart_punct = smart_punct;
   c->shortcuts = shortcuts;
   c->traditional = traditional;
+}
+
+std::wstring ReadSettingString(const wchar_t* name) {
+  HKEY key;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kKey, 0, KEY_READ, &key) != ERROR_SUCCESS) return {};
+  std::wstring v = ReadString(key, name, L"");
+  RegCloseKey(key);
+  return v;
+}
+
+void WriteSettingString(const wchar_t* name, const std::wstring& v) {
+  HKEY key;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kKey, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+    return;
+  WriteString(key, name, v);
+  RegCloseKey(key);
+}
+
+ULONGLONG ReadSettingQword(const wchar_t* name) {
+  HKEY key;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kKey, 0, KEY_READ, &key) != ERROR_SUCCESS) return 0;
+  ULONGLONG v = 0;
+  DWORD size = sizeof(v), type = 0;
+  if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(&v), &size) != ERROR_SUCCESS ||
+      type != REG_QWORD)
+    v = 0;
+  RegCloseKey(key);
+  return v;
+}
+
+void WriteSettingQword(const wchar_t* name, ULONGLONG v) {
+  HKEY key;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kKey, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+    return;
+  RegSetValueExW(key, name, 0, REG_QWORD, reinterpret_cast<const BYTE*>(&v), sizeof(v));
+  RegCloseKey(key);
 }
 
 ULONGLONG SettingsStamp() {
