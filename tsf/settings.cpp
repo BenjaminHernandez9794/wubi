@@ -60,6 +60,7 @@ void Settings::Load() {
   temp_pinyin = ReadBool(key, L"TempPinyin", temp_pinyin);
   smart_punct = ReadBool(key, L"SmartPunct", smart_punct);
   shortcuts = ReadBool(key, L"Shortcuts", shortcuts);
+  traditional = ReadBool(key, L"Traditional", traditional);
   status_x = static_cast<int>(ReadDword(key, L"StatusX", static_cast<DWORD>(status_x)));
   status_y = static_cast<int>(ReadDword(key, L"StatusY", static_cast<DWORD>(status_y)));
   RegCloseKey(key);
@@ -94,6 +95,7 @@ void Settings::Save() const {
   WriteDword(key, L"TempPinyin", temp_pinyin);
   WriteDword(key, L"SmartPunct", smart_punct);
   WriteDword(key, L"Shortcuts", shortcuts);
+  WriteDword(key, L"Traditional", traditional);
   RegCloseKey(key);
 }
 
@@ -125,6 +127,7 @@ void Settings::ApplyTo(wubi::Config* c) const {
   c->temp_pinyin = temp_pinyin;
   c->smart_punct = smart_punct;
   c->shortcuts = shortcuts;
+  c->traditional = traditional;
 }
 
 ULONGLONG SettingsStamp() {

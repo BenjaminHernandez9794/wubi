@@ -54,6 +54,7 @@ bool Engine::Load(const std::string& data_dir, std::string* error) {
   }
   pinyin_ = std::make_unique<Pinyin>(&pinyin_dict_);
   encoder_ = std::make_unique<WubiEncoder>(&wubi_);
+  s2t_.Load(dir + "s2t.bin", nullptr);  // 可选：没有就不能简入繁出
   Reset();
   return true;
 }
@@ -265,13 +266,17 @@ void Engine::BuildContext() {
   ctx_ = Context();
   ctx_.composing = !input_.empty() || !pending_.empty();
   ctx_.input = input_;
-  ctx_.preedit = pending_ + input_;
+  ctx_.preedit = Output(pending_) + input_;
   int ps = std::max(1, std::min(9, config_.page_size));
   int total = static_cast<int>(candidates_.size());
   int pages = (total + ps - 1) / ps;
   if (page_index_ >= pages) page_index_ = std::max(0, pages - 1);
   int start = page_index_ * ps;
-  for (int i = start; i < std::min(total, start + ps); ++i) ctx_.page.push_back(candidates_[i]);
+  for (int i = start; i < std::min(total, start + ps); ++i) {
+    ctx_.page.push_back(candidates_[i]);
+    // 候选内部保持简体（造词、调频都按简体记），只在显示时转繁体
+    if (candidates_[i].source != CandidateSource::Completion) ctx_.page.back().text = Output(candidates_[i].text);
+  }
   if (highlighted_ >= static_cast<int>(ctx_.page.size())) highlighted_ = 0;
   ctx_.page_index = page_index_;
   ctx_.highlighted = highlighted_;
@@ -450,6 +455,7 @@ KeyResult Engine::SelectOnPage(int i) {
   r.handled = true;
   const int ps = std::max(1, std::min(9, config_.page_size));
   Select(static_cast<size_t>(page_index_) * ps + i, &r);
+  r.commit = Output(r.commit);
   if (!r.commit.empty()) {
     unsigned char last = static_cast<unsigned char>(r.commit.back());
     last_char_ = last < 0x80 ? static_cast<char>(last) : 0;
@@ -457,14 +463,19 @@ KeyResult Engine::SelectOnPage(int i) {
   return r;
 }
 
+std::string Engine::Output(const std::string& s) const {
+  return config_.traditional && s2t_.loaded() ? s2t_.Convert(s) : s;
+}
+
 std::string Engine::TakeRawInput() {
-  std::string s = pending_ + input_;
+  std::string s = Output(pending_) + input_;
   Reset();
   return s;
 }
 
 KeyResult Engine::ProcessKey(const KeyEvent& key) {
   KeyResult r = ProcessKeyInner(key);
+  r.commit = Output(r.commit);
   if (r.handled && !r.commit.empty()) {
     unsigned char last = static_cast<unsigned char>(r.commit.back());
     last_char_ = last < 0x80 ? static_cast<char>(last) : 0;

@@ -149,7 +149,7 @@ UINT_PTR kToastTimer = 7;
 enum Field {
   fAutoCommit = 1, fFifth, fEmptyClear, fPrefixHints, fPinyinHint, fCommaPaging, fPunct, fFullShape,
   fLearn, fAdaptivePinyin, fAdaptiveWubi, fTempPinyin, fSmartPunct, fShortcuts, fScope, fScopeUrl,
-  fStatusBar, fSwitchHint,
+  fStatusBar, fSwitchHint, fTraditional,
   fMode = 50, fVertical, fTheme, fPageSize, fFontSize, fCharset,
 };
 enum BtnId { bDone = 1, bDefaults, bImport, bExport, bClear };
@@ -175,6 +175,7 @@ bool* BoolField(int f) {
     case fScopeUrl: return &s.scope_ascii_url;
     case fStatusBar: return &s.show_status_bar;
     case fSwitchHint: return &s.switch_hint;
+    case fTraditional: return &s.traditional;
   }
   return nullptr;
 }
@@ -470,6 +471,7 @@ float DrawGeneral(float y) {
       {L"候选字符集", L"GBK 覆盖绝大多数常用字和人名用字",
        [&](float r, float cy) { Dropdown(r, cy, fCharset, kCharsets[std::clamp(s.charset, 0, 2)]); }},
       {L"每页候选数", L"", [&](float r, float cy) { Stepper(r, cy, fPageSize, s.page_size); }},
+      Tg(L"简入繁出", L"照常打简体编码，候选和上屏是繁体 · Ctrl+Shift+F", fTraditional),
   });
   y = GroupTitle(y, L"五笔");
   y = Card(y, {
@@ -621,6 +623,7 @@ float DrawKeys(float y) {
       {L"Shift", L"中英切换"},
       {L"Shift+Space", L"全角 / 半角"},
       {L"Ctrl+.", L"中文 / 英文标点"},
+      {L"Ctrl+Shift+F", L"简入繁出"},
       {L"Ctrl+Shift+1/2/3", L"纯五笔 / 混输 / 纯拼音"},
       {L"- =  ↑ ↓  PgUp PgDn", L"翻页"},
       {L"; '", L"选第二、第三个候选"},

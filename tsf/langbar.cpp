@@ -35,6 +35,7 @@ std::wstring Tooltip(const TextService* ts) {
                                                        : L"五笔拼音混输";
   t += s.full_shape ? L" · 全角" : L" · 半角";
   t += s.chinese_punct ? L" · 中文标点" : L" · 英文标点";
+  if (s.traditional) t += L" · 繁体";
   return t;
 }
 
@@ -175,6 +176,7 @@ void LangBarButton::ShowMenu(POINT pt) {
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING | check(s.chinese_punct), kMenuPunct, L"中文标点\tCtrl+.");
   AppendMenuW(m, MF_STRING | check(s.full_shape), kMenuFullShape, L"全角\tShift+Space");
+  AppendMenuW(m, MF_STRING | check(s.traditional), kMenuTraditional, L"简入繁出\tCtrl+Shift+F");
   AppendMenuW(m, MF_STRING | check(s.vertical), kMenuVertical, L"候选竖排");
   AppendMenuW(m, MF_STRING | check(s.show_status_bar), kMenuStatusBar, L"显示状态条");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);

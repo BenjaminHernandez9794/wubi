@@ -4,7 +4,7 @@
 - 平台：Windows 10/11，x64 + x86（32 位程序也要能用），可选 ARM64
 - 编码：86 版五笔（一/二/三级简码、全码、词组、z 键万能键）
 - 五笔拼音混输：同一串输入同时查五笔和拼音，拼音候选附带五笔编码提示（反查学习）
-- 第一版不做：云输入、繁体、手写、皮肤商店、多方案切换
+- 第一版不做：云输入、手写、皮肤商店、多方案切换
 
 ## 2. 总体架构（自研，C++17 + TSF）
 三层：
@@ -108,3 +108,9 @@ wubi-ime/
 - 整句：DP，score = Σ(log(weight+1) − 16)
 - UIless：CandidateListUI 只报告当前页；BeginUIElement 返回 show=FALSE 时不显示候选窗
 - 安装包：NSIS（Linux 上 makensis 生成），CI 的 package 作业产出 wubi-ime-setup-<版本>.exe
+
+### 2026-12-09 简入繁出（v0.4.0）
+- 用户要求加繁体输入，确认为“简入繁出”、通用繁体（不做台湾/香港用字）
+- 数据：OpenCC STCharacters + STPhrases（Apache-2.0），`data/compile_s2t.py` → `s2t.bin`（排序键值表，内存映射，可选文件）
+- 引擎 `wubi::S2T` 正向最长匹配（最长 12 字）；`Config::traditional` 开启后，`BuildContext` 只把显示用的候选和 preedit 转繁体，`ProcessKey`/`SelectOnPage`/`TakeRawInput` 转上屏文本；内部候选、用户词库、调频保持简体
+- 前端：Ctrl+Shift+F、托盘菜单“简入繁出”、设置页常规卡片开关，注册表值 `Traditional`

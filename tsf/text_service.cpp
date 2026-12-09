@@ -479,6 +479,7 @@ void TextService::ApplyMenuCommand(UINT id) {
     case LangBarButton::kMenuFullShape: settings_.full_shape = !settings_.full_shape; break;
     case LangBarButton::kMenuVertical: settings_.vertical = !settings_.vertical; break;
     case LangBarButton::kMenuStatusBar: settings_.show_status_bar = !settings_.show_status_bar; break;
+    case LangBarButton::kMenuTraditional: settings_.traditional = !settings_.traditional; break;
     case LangBarButton::kMenuSettings: {
       std::wstring dir = ModuleDir();
       std::wstring exe = dir + L"\\..\\wubi_settings.exe";
@@ -495,6 +496,7 @@ void TextService::ApplyMenuCommand(UINT id) {
     case LangBarButton::kMenuPinyin: ShowSwitchHint(L"纯拼音"); break;
     case LangBarButton::kMenuPunct: ShowSwitchHint(settings_.chinese_punct ? L"中文标点" : L"英文标点"); break;
     case LangBarButton::kMenuFullShape: ShowSwitchHint(settings_.full_shape ? L"全角" : L"半角"); break;
+    case LangBarButton::kMenuTraditional: ShowSwitchHint(settings_.traditional ? L"繁體" : L"简体"); break;
     default: break;
   }
 }
@@ -546,7 +548,7 @@ TextService::KeyPlan TextService::PlanKey(WPARAM wp, LPARAM lp) const {
       vk == VK_CAPITAL)
     return p;
 
-  // 快捷键：Ctrl+Shift+1/2/3 切模式，Ctrl+. 切中英文标点，Shift+Space 切全/半角
+  // 快捷键：Ctrl+Shift+1/2/3 切模式，Ctrl+. 切中英文标点，Shift+Space 切全/半角，Ctrl+Shift+F 简入繁出
   if (ctrl && shift && !alt && vk >= '1' && vk <= '3') {
     p.action = KeyAction::SetMode;
     p.mode = static_cast<wubi::InputMode>(vk - '1');
@@ -554,6 +556,10 @@ TextService::KeyPlan TextService::PlanKey(WPARAM wp, LPARAM lp) const {
   }
   if (ctrl && !shift && !alt && vk == VK_OEM_PERIOD && !engine_.ascii_mode()) {
     p.action = KeyAction::TogglePunct;
+    return p;
+  }
+  if (ctrl && shift && !alt && vk == 'F' && !engine_.ascii_mode()) {
+    p.action = KeyAction::ToggleTraditional;
     return p;
   }
   if (shift && !ctrl && !alt && vk == VK_SPACE && !engine_.composing()) {
@@ -657,6 +663,10 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL*
       break;
     case KeyAction::ToggleShape:
       ApplyMenuCommand(LangBarButton::kMenuFullShape);
+      break;
+    case KeyAction::ToggleTraditional:
+      if (engine_.composing()) CommitRawAndReset(ctx);
+      ApplyMenuCommand(LangBarButton::kMenuTraditional);
       break;
     case KeyAction::Engine: {
       wubi::KeyResult r = engine_.ProcessKey(p.key);

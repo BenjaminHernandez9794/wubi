@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(WubiIME CXX)
-set(WUBI_VERSION "0.3.1")
+set(WUBI_VERSION "0.4.0")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +22,7 @@ add_library(wubi_engine STATIC
   engine/src/engine.cpp
   engine/src/user_dict.cpp
   engine/src/special.cpp
+  engine/src/s2t.cpp
 )
 target_include_directories(wubi_engine PUBLIC engine/include PRIVATE engine/src)
 
@@ -30,15 +31,18 @@ find_package(Python3 COMPONENTS Interpreter)
 set(DICT_OUT ${CMAKE_BINARY_DIR}/data)
 if(Python3_FOUND)
   add_custom_command(
-    OUTPUT ${DICT_OUT}/wubi86.bin ${DICT_OUT}/pinyin.bin
+    OUTPUT ${DICT_OUT}/wubi86.bin ${DICT_OUT}/pinyin.bin ${DICT_OUT}/s2t.bin
     COMMAND ${CMAKE_COMMAND} -E make_directory ${DICT_OUT}
     COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/data/compile_dict.py wubi
             ${CMAKE_SOURCE_DIR}/data/src/wubi86_jidian.dict.yaml ${DICT_OUT}/wubi86.bin
     COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/data/compile_dict.py pinyin
             ${CMAKE_SOURCE_DIR}/data/src/pinyin_simp.dict.yaml ${DICT_OUT}/pinyin.bin
-    DEPENDS data/compile_dict.py data/src/wubi86_jidian.dict.yaml data/src/pinyin_simp.dict.yaml
+    COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/data/compile_s2t.py
+            ${CMAKE_SOURCE_DIR}/data/src/STCharacters.txt ${CMAKE_SOURCE_DIR}/data/src/STPhrases.txt ${DICT_OUT}/s2t.bin
+    DEPENDS data/compile_dict.py data/compile_s2t.py data/src/wubi86_jidian.dict.yaml data/src/pinyin_simp.dict.yaml
+            data/src/STCharacters.txt data/src/STPhrases.txt
     COMMENT "Compiling dictionaries")
-  add_custom_target(dicts ALL DEPENDS ${DICT_OUT}/wubi86.bin ${DICT_OUT}/pinyin.bin)
+  add_custom_target(dicts ALL DEPENDS ${DICT_OUT}/wubi86.bin ${DICT_OUT}/pinyin.bin ${DICT_OUT}/s2t.bin)
 endif()
 
 # ---- 命令行测试工具 ----

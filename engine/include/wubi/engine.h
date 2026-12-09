@@ -9,6 +9,7 @@
 #include "wubi/dict.h"
 #include "wubi/encoder.h"
 #include "wubi/pinyin.h"
+#include "wubi/s2t.h"
 #include "wubi/user_dict.h"
 
 namespace wubi {
@@ -34,6 +35,7 @@ struct Config {
   bool temp_pinyin = true;           // 纯五笔下 z 引导临时拼音
   bool smart_punct = true;           // 数字后的 . , : 保持英文
   bool shortcuts = true;             // rq/sj/xq 日期时间，zv 符号与数字
+  bool traditional = false;          // 简入繁出：候选和上屏转成繁体（需要 s2t.bin）
 };
 
 // Completion：选中后不上屏，而是把输入补全为 zv+comment（符号类别）
@@ -78,7 +80,7 @@ class Engine {
   Engine();
   ~Engine();
 
-  // data_dir 下需要 wubi86.bin 和 pinyin.bin
+  // data_dir 下需要 wubi86.bin 和 pinyin.bin；s2t.bin（简入繁出）可选
   bool Load(const std::string& data_dir, std::string* error);
 
   KeyResult ProcessKey(const KeyEvent& key);
@@ -112,6 +114,11 @@ class Engine {
   std::string AddUserWord(const std::string& text);
   std::string CodeFor(const std::string& text) const;
 
+  // 简入繁出是否可用（s2t.bin 已加载）
+  bool traditional_available() const { return s2t_.loaded(); }
+  // 按当前设置输出：开了简入繁出就转繁体
+  std::string Output(const std::string& s) const;
+
   const Dict& wubi_dict() const { return wubi_; }
   const WubiEncoder& encoder() const { return *encoder_; }
 
@@ -137,6 +144,7 @@ class Engine {
   Dict pinyin_dict_;
   std::unique_ptr<Pinyin> pinyin_;
   std::unique_ptr<WubiEncoder> encoder_;
+  S2T s2t_;
 
   bool ascii_mode_ = false;
   std::string input_;                          // 当前编码

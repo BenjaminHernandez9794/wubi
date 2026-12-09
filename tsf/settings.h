@@ -40,6 +40,7 @@ struct Settings {
   bool temp_pinyin = true;       // 纯五笔下 z 键临时拼音
   bool smart_punct = true;       // 数字后的 . , : 保持英文
   bool shortcuts = true;         // rq/sj/xq 日期时间、zv 符号与数字
+  bool traditional = false;      // 简入繁出（Ctrl+Shift+F）
   int status_x = -1, status_y = -1;  // 状态条位置（-1 = 默认右下角）
 
   void Load();

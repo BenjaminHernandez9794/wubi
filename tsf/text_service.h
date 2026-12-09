@@ -77,7 +77,7 @@ class TextService : public ITfTextInputProcessorEx,
  private:
   virtual ~TextService();
 
-  enum class KeyAction { None, Engine, ToggleShape, TogglePunct, SetMode, Swallow };
+  enum class KeyAction { None, Engine, ToggleShape, TogglePunct, ToggleTraditional, SetMode, Swallow };
   struct KeyPlan {
     KeyAction action = KeyAction::None;
     wubi::KeyEvent key;

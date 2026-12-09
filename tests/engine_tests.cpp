@@ -313,6 +313,34 @@ int main(int argc, char** argv) {
     std::remove(path.c_str());
   }
 
+  // ---- 简入繁出
+  {
+    S2T t;
+    CHECK(t.Load(dir + "/s2t.bin", nullptr));
+    CHECK_EQ(t.Convert("头发"), std::string("頭髮"));
+    CHECK_EQ(t.Convert("发展"), std::string("發展"));
+    CHECK_EQ(t.Convert("中国人民"), std::string("中國人民"));
+    CHECK_EQ(t.Convert("皇后和后来"), std::string("皇后和後來"));
+    CHECK_EQ(t.Convert("abc，123。"), std::string("abc，123。"));
+    CHECK_EQ(t.Convert(""), std::string());
+    Engine f;
+    CHECK(f.Load(dir, nullptr));
+    CHECK(f.traditional_available());
+    f.config().mode = InputMode::Mixed;
+    f.config().traditional = true;
+    CHECK_EQ(Type(f, "zhongguo<sp>"), std::string("中國"));
+    f.config().mode = InputMode::Wubi;
+    CHECK_EQ(Type(f, "lgyi"), std::string("國"));           // 四码唯一自动上屏也转繁体
+    CHECK_EQ(Type(f, "lgy"), std::string());
+    CHECK(!f.context().page.empty());
+    CHECK_EQ(f.context().page[0].text, std::string("國"));  // 候选显示繁体
+    CHECK_EQ(Type(f, "<sp>"), std::string("國"));
+    CHECK_EQ(First(f, "lgyi"), std::string("国"));         // 内部仍是简体
+    f.config().mode = InputMode::Mixed;
+    f.config().traditional = false;
+    CHECK_EQ(Type(f, "zhongguo<sp>"), std::string("中国"));
+  }
+
   std::cout << g_passed << " passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;
 }

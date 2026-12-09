@@ -75,9 +75,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 | Ctrl+Shift+1 / 2 / 3 | 纯五笔 / 五笔拼音混输 / 纯拼音 |
 | Ctrl+. | 中/英文标点 |
 | Shift+空格 | 全/半角 |
+| Ctrl+Shift+F | 简入繁出（简体编码照常打，候选和上屏是繁体） |
 | 横排：← → 移动高亮，↑ ↓ 翻页；竖排：↑ ↓ 移动高亮，← → 翻页 | |
 | 鼠标 | 点候选上屏，点 ‹ › 翻页 |
-| 托盘图标 | 左键中/英，右键菜单：模式、中文标点、全角、候选竖排 |
+| 托盘图标 | 左键中/英，右键菜单：模式、中文标点、全角、简入繁出、候选竖排、状态条、设置和词库 |
 | 中英状态 | 记住用户用 Shift/托盘选的状态，切换输入框时恢复（应用把开关关掉也不影响下一个输入框） |
 | Caps Lock | 大写字母直接输出 |
 
@@ -90,6 +91,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 - 设置改完立即生效（输入法在下次按键或切换输入框时读取），不用重启程序
 - 托盘右键可打开“显示状态条”；状态条可拖动，点“中/英”“全/半”“。/.”“五/混/拼”切换，右键弹出菜单
 - 切换中英、模式、标点、全半角时，光标旁会短暂提示（可在设置里关掉）
+
+## 简入繁出
+
+- Ctrl+Shift+F、托盘菜单或设置页“常规”里打开；候选和上屏都是繁体，打法不变（五笔、拼音照常用简体编码）
+- 按 OpenCC 词组正向最长匹配转换，一简多繁按词区分：头发→頭髮、发展→發展、皇后→皇后、后来→後來；词典里没有的单字取最常用写法
+- 词库、造词、调频仍按简体记录，开关繁体不影响词库
+- 字形为 OpenCC 通用繁体（不做台湾/香港用字转换）
 
 ## 快捷输入与智能处理
 
@@ -145,6 +153,7 @@ wubi_cli [--data 目录] [--mode wubi|mixed|pinyin] [--page N] [-c 命令]...
 
 - 五笔：KyleBing/rime-wubi86-jidian 的 `wubi86_jidian.dict.yaml`（MIT，见 `data/src/LICENSE.wubi86_jidian`），约 8.9 万条
 - 拼音：rime/rime-pinyin-simp 的 `pinyin_simp.dict.yaml`（Apache-2.0，见 `data/src/LICENSE.pinyin_simp`），约 6.5 万条
+- 简繁转换：BYVoid/OpenCC 的 `STCharacters.txt` + `STPhrases.txt`（Apache-2.0，见 `data/src/LICENSE.opencc`），`data/compile_s2t.py` 编译成 s2t.bin（约 5.3 万条，1.8 MB）
 - 编译后：wubi86.bin ≈ 3.1 MB，pinyin.bin ≈ 2.3 MB，内存映射加载，多进程共享
 
 ## 已知限制（后续阶段处理）
