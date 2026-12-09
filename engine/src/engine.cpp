@@ -253,6 +253,14 @@ std::vector<Candidate> Engine::Query(const std::string& in) const {
 
 void Engine::Update() {
   candidates_ = Query(input_);
+  if (config_.traditional && s2t_.loaded()) {
+    // 简入繁出：后、後 都会显示成“後”，只留第一个
+    std::unordered_set<std::string> seen;
+    std::vector<Candidate> kept;
+    for (auto& c : candidates_)
+      if (c.source == CandidateSource::Completion || seen.insert(s2t_.Convert(c.text)).second) kept.push_back(std::move(c));
+    candidates_ = std::move(kept);
+  }
   page_index_ = 0;
   highlighted_ = 0;
   if (config_.mode == InputMode::Wubi && config_.empty_code_clear && input_.size() >= 4 &&

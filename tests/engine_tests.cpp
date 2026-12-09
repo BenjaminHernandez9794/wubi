@@ -337,6 +337,11 @@ int main(int argc, char** argv) {
     CHECK_EQ(Type(f, "<sp>"), std::string("國"));
     CHECK_EQ(First(f, "lgyi"), std::string("国"));         // 内部仍是简体
     f.config().mode = InputMode::Mixed;
+    Type(f, "houlai");                                      // 后/後 转繁后重复的候选只留一个
+    int hou = 0;
+    for (auto& c : f.context().page) hou += c.text == "後";
+    CHECK_EQ(hou, 1);
+    Type(f, "<esc>");
     f.config().traditional = false;
     CHECK_EQ(Type(f, "zhongguo<sp>"), std::string("中国"));
   }
