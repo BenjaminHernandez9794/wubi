@@ -4,22 +4,30 @@
 //   --check：手动检查（设置程序、托盘菜单调用），没有新版也会提示。
 // 更新流程：下载安装包（可走镜像）→ 核对大小和 SHA256 → 以管理员身份静默安装（/S /D=安装目录）。
 // 安装程序会结束本程序并在装完后重新启动它；新进程看到 UpdatePending 就提示“已更新”。
+// 在线词库（设置里“每天自动更新词库”，默认开）：读 releases/download/dicts/dicts.json，有新版就在后台静默下载
+// 三个 .bin.gz → 核对 SHA256 → 解压再核对 → 试加载 → 放到 %LOCALAPPDATA%\WubiIME\dicts\<版本> → 写 HKCU DictDir。
+// 输入法 DLL 看到 DictDir 变了，在不组字的时候换上新词库，不用重启。
 
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0601
 #endif
 #include "settings.h"
 
+#include <aclapi.h>
 #include <bcrypt.h>
 #include <commctrl.h>
+#include <sddl.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <thread>
 
 #include "update_core.h"
+#include "wubi/engine.h"
 
 using wubi_tsf::Settings;
 using namespace wubi_update;
@@ -182,6 +190,178 @@ struct Sha256 {
 std::string Lower(std::string s) {
   for (auto& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
   return s;
+}
+
+// ---------------------------------------------------------------- 在线词库
+
+std::wstring DictRoot() {
+  wchar_t* p = nullptr;
+  std::wstring dir;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)) && p) dir = p;
+  if (p) CoTaskMemFree(p);
+  return dir.empty() ? dir : dir + L"\\WubiIME\\dicts";
+}
+
+// 搜索框、开始菜单等应用容器进程也要能读词库：给 ALL APPLICATION PACKAGES 读权限（子项继承）
+void GrantAppContainerRead(const std::wstring& path) {
+  PSID sid = nullptr;
+  if (!ConvertStringSidToSidW(L"S-1-15-2-1", &sid)) return;
+  PACL old_acl = nullptr, new_acl = nullptr;
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old_acl,
+                            nullptr, &sd) == ERROR_SUCCESS) {
+    EXPLICIT_ACCESSW ea = {};
+    ea.grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
+    ea.grfAccessMode = GRANT_ACCESS;
+    ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    ea.Trustee.ptstrName = static_cast<LPWSTR>(sid);
+    if (SetEntriesInAclW(1, &ea, old_acl, &new_acl) == ERROR_SUCCESS) {
+      SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                            nullptr, new_acl, nullptr);
+      LocalFree(new_acl);
+    }
+    LocalFree(sd);
+  }
+  LocalFree(sid);
+}
+
+// 删除目录（正被输入法映射的文件删不掉，留到下次）
+bool RemoveTree(const std::wstring& dir) {
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+  if (h != INVALID_HANDLE_VALUE) {
+    do {
+      std::wstring n = fd.cFileName;
+      if (n == L"." || n == L"..") continue;
+      std::wstring p = dir + L"\\" + n;
+      if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveTree(p);
+      else { SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileW(p.c_str()); }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+  }
+  return RemoveDirectoryW(dir.c_str()) != 0;
+}
+
+bool WriteWholeFile(const std::wstring& path, const std::string& data) {
+  HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (f == INVALID_HANDLE_VALUE) return false;
+  size_t off = 0;
+  bool ok = true;
+  while (off < data.size() && ok) {
+    DWORD chunk = static_cast<DWORD>(std::min<size_t>(data.size() - off, 1u << 20)), w = 0;
+    ok = WriteFile(f, data.data() + off, chunk, &w, nullptr) && w == chunk;
+    off += chunk;
+  }
+  CloseHandle(f);
+  return ok;
+}
+
+std::string HashHex(const std::string& data) {
+  Sha256 h;
+  size_t off = 0;
+  while (off < data.size()) {
+    DWORD chunk = static_cast<DWORD>(std::min<size_t>(data.size() - off, 1u << 20));
+    h.Add(data.data() + off, chunk);
+    off += chunk;
+  }
+  return h.Hex();
+}
+
+// 先走镜像，失败再直连
+bool FetchBlob(Http& http, const std::string& mirror, const std::string& url, uint64_t limit, std::string* out,
+               std::wstring* err) {
+  auto get = [&](const std::string& u) {
+    out->clear();
+    err->clear();
+    return http.Get(u, 60000, [&](const char* p, DWORD n, DWORD) {
+      out->append(p, n);
+      return out->size() <= limit;
+    }, err);
+  };
+  if (get(ApplyMirror(mirror, url))) return true;
+  return !NormalizeMirror(mirror).empty() && get(url);
+}
+
+void DictLog(const std::wstring& msg) {
+  wubi_tsf::WriteSettingString(L"DictLastError", msg);
+}
+
+// 返回 true 表示联网检查成功（无论有没有新词库）
+bool CheckDicts() {
+  HANDLE mtx = CreateMutexW(nullptr, FALSE, L"Local\\WubiImeDictUpdate");
+  if (!mtx) return false;
+  if (WaitForSingleObject(mtx, 0) == WAIT_TIMEOUT) { CloseHandle(mtx); return false; }
+  struct Release { HANDLE h; ~Release() { ReleaseMutex(h); CloseHandle(h); } } rel{mtx};
+
+  Settings s;
+  s.Load();
+  const std::string mirror = U(s.update_mirror);
+  Http http;
+  std::string body;
+  std::wstring err;
+  DictManifest m;
+  if (!FetchBlob(http, mirror, DictsJsonUrl(), 1 << 20, &body, &err)) { DictLog(L"读取 dicts.json 失败：" + err); return false; }
+  if (!ParseDictManifest(body, &m)) { DictLog(L"dicts.json 格式不对"); return false; }
+  wubi_tsf::WriteSettingQword(L"LastDictCheck", NowFt());
+  if (m.format != kDictFormat) { DictLog(L"词库格式 " + std::to_wstring(m.format) + L" 需要新版输入法"); return true; }
+  const std::string local = U(wubi_tsf::ReadSettingString(L"DictVersion"));
+  if (CompareDictVersions(m.version, local) <= 0 && !wubi_tsf::OnlineDictDir().empty()) { DictLog(L""); return true; }
+
+  const std::wstring root = DictRoot();
+  if (root.empty()) { DictLog(L"找不到 LocalAppData"); return false; }
+  SHCreateDirectoryExW(nullptr, root.c_str(), nullptr);
+  GrantAppContainerRead(root);
+  const std::wstring part = root + L"\\" + W(m.version) + L".part";
+  RemoveTree(part);
+  if (!CreateDirectoryW(part.c_str(), nullptr)) { DictLog(L"无法创建 " + part); return false; }
+
+  for (const auto& f : m.files) {
+    std::string gz, raw;
+    if (!FetchBlob(http, mirror, f.url, f.size + 1, &gz, &err)) { DictLog(L"下载 " + W(f.name) + L" 失败：" + err); RemoveTree(part); return false; }
+    if (gz.size() != f.size || HashHex(gz) != Lower(f.sha256)) { DictLog(W(f.name) + L" 校验不一致"); RemoveTree(part); return false; }
+    if (!Gunzip(gz, &raw, f.raw_size) || raw.size() != f.raw_size || HashHex(raw) != Lower(f.raw_sha256)) {
+      DictLog(W(f.name) + L" 解压失败"); RemoveTree(part); return false;
+    }
+    gz.clear();
+    gz.shrink_to_fit();
+    if (!WriteWholeFile(part + L"\\" + W(f.name), raw)) { DictLog(L"写入 " + W(f.name) + L" 失败"); RemoveTree(part); return false; }
+  }
+  {  // 试加载一遍，确认引擎能用
+    wubi::Engine e;
+    std::string lerr;
+    if (!e.Load(U(part), &lerr) || !e.traditional_available()) {
+      DictLog(L"新词库无法加载：" + W(lerr));
+      RemoveTree(part);
+      return false;
+    }
+  }
+  std::wstring dest = root + L"\\" + W(m.version);
+  if (GetFileAttributesW(dest.c_str()) != INVALID_FILE_ATTRIBUTES && !RemoveTree(dest))
+    dest += L"-" + std::to_wstring(GetTickCount64());  // 旧的同名目录还被占用
+  if (!MoveFileExW(part.c_str(), dest.c_str(), 0)) { DictLog(L"无法重命名词库目录"); RemoveTree(part); return false; }
+
+  const std::wstring previous = wubi_tsf::ReadSettingString(L"DictDir");
+  wubi_tsf::WriteSettingString(L"DictVersion", W(m.version));
+  wubi_tsf::WriteSettingString(L"DictLabel", W(m.label));
+  wubi_tsf::WriteSettingString(L"DictDir", dest);  // 最后写：输入法看到它就换词库
+  DictLog(L"");
+
+  // 清理：只留新目录和上一个（正在运行的程序可能还映射着它，下次再删）
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
+  if (h != INVALID_HANDLE_VALUE) {
+    do {
+      std::wstring n = fd.cFileName;
+      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || n == L"." || n == L"..") continue;
+      std::wstring p = root + L"\\" + n;
+      if (_wcsicmp(p.c_str(), dest.c_str()) == 0 || _wcsicmp(p.c_str(), previous.c_str()) == 0) continue;
+      RemoveTree(p);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------- 下载（带进度的对话框）
@@ -390,6 +570,8 @@ int Daemon() {
     s.Load();
     ULONGLONG last = wubi_tsf::ReadSettingQword(L"LastUpdateCheck");
     ULONGLONG now = NowFt();
+    ULONGLONG dlast = wubi_tsf::ReadSettingQword(L"LastDictCheck");
+    if (s.auto_dict_update && (dlast == 0 || now < dlast || now - dlast >= 24 * kHour)) CheckDicts();
     if (s.auto_update && (last == 0 || now < last || now - last >= 24 * kHour)) Check(false);
     Sleep(60 * 60 * 1000);
   }
@@ -404,8 +586,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
   INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS};
   InitCommonControlsEx(&icc);
   std::wstring c = cmd ? cmd : L"";
+  if (c.find(L"--dicts") != std::wstring::npos) {  // 只更新词库（静默）
+    return CheckDicts() ? 0 : 1;
+  }
   if (c.find(L"--check") != std::wstring::npos) {
+    // 手动检查：词库在后台线程静默更新，程序更新照常弹窗
+    std::thread dicts([] { CheckDicts(); });
     Check(true);
+    dicts.join();
     return 0;
   }
   return Daemon();

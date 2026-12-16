@@ -120,3 +120,11 @@ wubi-ime/
 - 独立程序 `tools/wubi_update.cpp`（不放进 TSF DLL，避免在每个进程里联网）；平台无关部分在 `tools/update_core.h`（版本比较、镜像拼接、JSON 解析，单测覆盖）
 - CI 发版额外上传 latest.json（version/url/size/sha256/notes），镜像通常只转发 github.com 文件，所以优先读它，API 作后备
 - 安装：下载→校验→runas 静默安装；安装程序 taskkill 旧进程、写 Run 项、用 explorer 降权重新启动常驻进程
+
+### 2026-12-17 在线词库（v0.6.0）
+- 用户问有没有免费开源词库并在线更新；确认拼音换白霜拼音（rime-frost，GPL-3.0，雾凇拼音的带词频分支），词库后台静默更新
+- GPL 词库不打进安装包（安装包仍带 Apache-2.0 的 pinyin_simp 作内置词库），单独发布在固定标签 `dicts` 的预发布，附各上游许可证全文和上游 commit
+- 选表：8105 字表 + base + ext + others（约 61.6 万条，29 MB，gzip 后 11 MB）；不收 41448/GB18030 生僻字、腾讯词向量、细胞词库、错音提示
+- 整句代价：白霜权重尺度更大，比较 8/12/16/18/20/22 后选 20（“三点钟开会”“把程序发布了上去”正确，“最近在学习”不被破坏），写进 .bin 文件头 reserved[0]（×100）
+- 存放：%LOCALAPPDATA%\WubiIME\dicts\<版本>（每个用户自己的，更新程序以普通权限就能写；给应用容器读权限），HKCU DictDir 指向当前版本；版本目录不覆盖，避免替换正被映射的文件
+- 热替换：DLL 在注册表时间戳变化时检查 DictDir，不组字时重新加载；Engine::Load 改为先验证再替换

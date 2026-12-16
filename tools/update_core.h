@@ -7,6 +7,10 @@
 #include <string>
 #include <vector>
 
+extern "C" {
+#include "puff.h"
+}
+
 namespace wubi_update {
 
 constexpr const char* kRepo = "BenjaminHernandez9794/wubi";
@@ -14,6 +18,11 @@ constexpr const char* kRepo = "BenjaminHernandez9794/wubi";
 inline std::string LatestJsonUrl() {
   return std::string("https://github.com/") + kRepo + "/releases/latest/download/latest.json";
 }
+// 在线词库：固定标签 dicts 的预发布（不会变成 releases/latest），CI 每周重建
+inline std::string DictsJsonUrl() {
+  return std::string("https://github.com/") + kRepo + "/releases/download/dicts/dicts.json";
+}
+constexpr int kDictFormat = 1;  // 与 engine 的 .bin 文件格式版本一致
 inline std::string ApiLatestUrl() { return std::string("https://api.github.com/repos/") + kRepo + "/releases/latest"; }
 
 // "v0.4.1" / "0.4.1" -> {0,4,1}
@@ -207,6 +216,125 @@ inline bool ParseApiRelease(const std::string& json, ReleaseInfo* r) {
     pos = end;
   }
   return !ParseVersion(r->version).empty() && r->url.compare(0, 8, "https://") == 0;
+}
+
+// ---- 在线词库清单 dicts.json
+// {"version":"202612170300","format":1,"label":"2026-12-17",
+//  "files":[{"name":"pinyin.bin","url":"https://…/pinyin-202612170300.bin.gz","size":…,"sha256":"…",
+//            "raw_size":…,"raw_sha256":"…"}, …]}
+
+struct DictFile {
+  std::string name;        // 解压后的文件名：pinyin.bin / wubi86.bin / s2t.bin
+  std::string url;         // .gz 下载地址（未加镜像）
+  uint64_t size = 0;       // .gz 大小
+  std::string sha256;      // .gz 的 SHA256
+  uint64_t raw_size = 0;   // 解压后大小
+  std::string raw_sha256;  // 解压后的 SHA256
+};
+
+struct DictManifest {
+  std::string version;  // 纯数字，越大越新
+  std::string label;    // 给人看的版本（日期）
+  int format = 0;
+  std::vector<DictFile> files;
+};
+
+inline bool IsSafeDictName(const std::string& n) {
+  return n == "pinyin.bin" || n == "wubi86.bin" || n == "s2t.bin";
+}
+
+inline bool ParseDictManifest(const std::string& json, DictManifest* m) {
+  std::string fmt;
+  if (!JsonValue(json, "version", &m->version) || !JsonValue(json, "format", &fmt)) return false;
+  m->format = std::atoi(fmt.c_str());
+  if (!JsonValue(json, "label", &m->label)) m->label = m->version;
+  if (m->version.empty() || m->version.find_first_not_of("0123456789") != std::string::npos) return false;
+  size_t arr = json.find("\"files\"");
+  if (arr == std::string::npos) return false;
+  size_t p = json.find('[', arr);
+  size_t end = p == std::string::npos ? std::string::npos : json.find(']', p);
+  if (end == std::string::npos) return false;
+  while (true) {
+    size_t a = json.find('{', p);
+    if (a == std::string::npos || a > end) break;
+    size_t b = json.find('}', a);
+    if (b == std::string::npos || b > end) return false;
+    DictFile f;
+    std::string v;
+    JsonValue(json, "name", &f.name, a, b);
+    JsonValue(json, "url", &f.url, a, b);
+    JsonValue(json, "sha256", &f.sha256, a, b);
+    JsonValue(json, "raw_sha256", &f.raw_sha256, a, b);
+    if (JsonValue(json, "size", &v, a, b)) f.size = std::strtoull(v.c_str(), nullptr, 10);
+    if (JsonValue(json, "raw_size", &v, a, b)) f.raw_size = std::strtoull(v.c_str(), nullptr, 10);
+    if (!IsSafeDictName(f.name) || f.url.compare(0, 8, "https://") != 0 || f.sha256.size() != 64 ||
+        f.raw_sha256.size() != 64 || !f.size || !f.raw_size)
+      return false;
+    m->files.push_back(f);
+    p = b + 1;
+  }
+  bool has_wubi = false, has_pinyin = false, has_s2t = false;
+  for (const auto& f : m->files) {
+    has_wubi |= f.name == "wubi86.bin";
+    has_pinyin |= f.name == "pinyin.bin";
+    has_s2t |= f.name == "s2t.bin";
+  }
+  return has_wubi && has_pinyin && has_s2t && m->files.size() == 3;
+}
+
+// 词库版本是纯数字串（YYYYMMDDHHMM），可能超过 int 范围，按长度再按字典序比
+inline int CompareDictVersions(const std::string& a, const std::string& b) {
+  auto strip = [](const std::string& s) {
+    size_t i = s.find_first_not_of('0');
+    return i == std::string::npos ? std::string() : s.substr(i);
+  };
+  std::string x = strip(a), y = strip(b);
+  if (x.size() != y.size()) return x.size() < y.size() ? -1 : 1;
+  return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+// ---- gzip 解压（单成员，用 zlib 的 puff 解 deflate）
+
+inline uint32_t Crc32(const unsigned char* p, size_t n) {
+  static uint32_t table[256];
+  static bool init = false;
+  if (!init) {
+    for (uint32_t i = 0; i < 256; ++i) {
+      uint32_t c = i;
+      for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+      table[i] = c;
+    }
+    init = true;
+  }
+  uint32_t c = 0xFFFFFFFFu;
+  for (size_t i = 0; i < n; ++i) c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+  return c ^ 0xFFFFFFFFu;
+}
+
+// max_out：解压后最多多少字节（防止异常文件占满内存）
+inline bool Gunzip(const std::string& gz, std::string* out, uint64_t max_out = 256u << 20) {
+  const auto* d = reinterpret_cast<const unsigned char*>(gz.data());
+  size_t n = gz.size();
+  if (n < 18 || d[0] != 0x1f || d[1] != 0x8b || d[2] != 8) return false;
+  unsigned flg = d[3];
+  size_t p = 10;
+  if (flg & 4) {  // FEXTRA
+    if (p + 2 > n) return false;
+    p += 2 + (d[p] | (d[p + 1] << 8));
+  }
+  if (flg & 8) { while (p < n && d[p]) ++p; ++p; }   // FNAME
+  if (flg & 16) { while (p < n && d[p]) ++p; ++p; }  // FCOMMENT
+  if (flg & 2) p += 2;                               // FHCRC
+  if (p + 8 > n) return false;
+  const unsigned char* t = d + n - 8;
+  uint32_t crc = t[0] | (t[1] << 8) | (t[2] << 16) | (uint32_t(t[3]) << 24);
+  uint32_t isize = t[4] | (t[5] << 8) | (t[6] << 16) | (uint32_t(t[7]) << 24);
+  if (isize > max_out) return false;
+  out->assign(isize, '\0');
+  unsigned long dlen = isize, slen = static_cast<unsigned long>(n - 8 - p);
+  unsigned char* dst = isize ? reinterpret_cast<unsigned char*>(&(*out)[0]) : nullptr;
+  if (puff(dst, &dlen, d + p, &slen) != 0 || dlen != isize) return false;
+  return Crc32(dst, isize) == crc;
 }
 
 }  // namespace wubi_update

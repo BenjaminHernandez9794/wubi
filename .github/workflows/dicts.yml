@@ -1,0 +1,92 @@
+name: dicts
+
+# 在线词库：每周一拉一次上游（白霜拼音、极点五笔），有变化就重新编译并发布到固定的预发布 “dicts”。
+# 输入法的更新程序每天读 releases/download/dicts/dicts.json，有新版本就在后台静默下载换上。
+on:
+  schedule:
+    - cron: "0 19 * * 0"   # 北京时间周一 03:00
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "上游没变也重新发布"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dicts
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch upstream
+        run: |
+          git clone -q --depth 1 https://github.com/gaboolic/rime-frost.git /tmp/frost
+          git clone -q --depth 1 https://github.com/KyleBing/rime-wubi86-jidian.git /tmp/jidian
+      - name: Compile
+        run: data/build_online_dicts.sh /tmp/frost /tmp/jidian /tmp/dicts
+      - name: Changed?
+        id: chk
+        run: |
+          old=""
+          if gh release view dicts >/dev/null 2>&1; then
+            gh release download dicts -p dicts.json -D /tmp/old >/dev/null 2>&1 || true
+            [ -f /tmp/old/dicts.json ] && old=$(python3 -c 'import json;print(json.load(open("/tmp/old/dicts.json",encoding="utf-8")).get("sources",""))')
+          fi
+          new=$(cat /tmp/dicts/sources.txt)
+          if [ "$old" = "$new" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "上游没有变化，不发布"; echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Smoke test
+        if: steps.chk.outputs.publish == 'true'
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j --target wubi_cli
+          out=$(./build/wubi_cli --data /tmp/dicts --mode mixed -c "q zhongguo" -c "q ggtt" -c "q nihaoshijie")
+          echo "$out"
+          echo "$out" | grep -q "中国" && echo "$out" | grep -q "五笔" && echo "$out" | grep -q "你好"
+      - name: Publish
+        if: steps.chk.outputs.publish == 'true'
+        run: |
+          VER=$(date -u +%Y%m%d%H%M)
+          LABEL=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+          python3 data/make_dicts_manifest.py /tmp/dicts /tmp/pub "$VER" "$LABEL" "$GITHUB_REPOSITORY"
+          cp /tmp/frost/LICENSE /tmp/pub/LICENSE-rime-frost.txt
+          cp /tmp/jidian/LICENSE /tmp/pub/LICENSE-rime-wubi86-jidian.txt
+          cp data/src/LICENSE.opencc /tmp/pub/LICENSE-opencc.txt
+          {
+            echo "输入法的在线词库，更新程序每天自动检查并在后台换上，不需要手动下载。"
+            echo
+            echo "当前版本：$LABEL（$VER）"
+            echo
+            echo "- 拼音：白霜拼音 rime-frost（GPL-3.0），https://github.com/gaboolic/rime-frost/tree/$(git -C /tmp/frost rev-parse HEAD)"
+            echo "- 五笔：极点五笔 86 rime-wubi86-jidian（MIT），https://github.com/KyleBing/rime-wubi86-jidian/tree/$(git -C /tmp/jidian rev-parse HEAD)"
+            echo "- 繁简：OpenCC（Apache-2.0）"
+            echo
+            echo "词库按各自的许可证发布，许可证全文见附件。编译脚本：data/build_online_dicts.sh"
+          } > /tmp/notes.md
+          if ! gh release view dicts >/dev/null 2>&1; then
+            gh release create dicts --prerelease --target "$GITHUB_SHA" --title "在线词库" --notes-file /tmp/notes.md
+          else
+            gh release edit dicts --prerelease --notes-file /tmp/notes.md
+          fi
+          # 先传词库文件，最后传 dicts.json，客户端不会读到指向不存在文件的清单
+          gh release upload dicts /tmp/pub/*.bin.gz /tmp/pub/LICENSE-*.txt --clobber
+          gh release upload dicts /tmp/pub/dicts.json --clobber
+          # 只留这一版和上一版的文件（正在下载上一版的客户端不至于失败）
+          keep_prev=""
+          [ -f /tmp/old/dicts.json ] && keep_prev=$(python3 -c 'import json;print(json.load(open("/tmp/old/dicts.json",encoding="utf-8"))["version"])')
+          gh release view dicts --json assets -q '.assets[].name' | while read -r a; do
+            case "$a" in
+              *-"$VER".bin.gz) ;;
+              *.bin.gz) if [ -z "$keep_prev" ] || [[ "$a" != *-"$keep_prev".bin.gz ]]; then gh release delete-asset dicts "$a" -y; fi ;;
+            esac
+          done

@@ -106,6 +106,9 @@ class TextService : public ITfTextInputProcessorEx,
   void SetOpenClose(bool open);
   bool GetOpenClose();
   bool LoadEngine();
+  void ReloadDictsIfChanged();
+  std::wstring dict_dir_;            // 当前词库目录
+  bool dict_check_pending_ = false;  // 注册表变过但当时在组字，稍后再看词库目录
 
   LONG refs_ = 1;
   ComPtr<ITfThreadMgr> thread_mgr_;

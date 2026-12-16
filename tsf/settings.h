@@ -42,6 +42,7 @@ struct Settings {
   bool shortcuts = true;         // rq/sj/xq 日期时间、zv 符号与数字
   bool traditional = false;      // 简入繁出（Ctrl+Shift+F）
   bool auto_update = true;       // 每天自动检查更新（wubi_update.exe）
+  bool auto_dict_update = true;  // 每天后台更新在线词库（白霜拼音、极点五笔、OpenCC），静默替换
   std::wstring update_mirror;    // GitHub 镜像前缀，如 https://ghfast.top/（空 = 直连）
   int status_x = -1, status_y = -1;  // 状态条位置（-1 = 默认右下角）
 
@@ -56,6 +57,10 @@ std::wstring ReadSettingString(const wchar_t* name);
 void WriteSettingString(const wchar_t* name, const std::wstring& v);
 ULONGLONG ReadSettingQword(const wchar_t* name);
 void WriteSettingQword(const wchar_t* name, ULONGLONG v);
+
+// 在线词库目录（更新程序下载到 %LOCALAPPDATA%\WubiIME\dicts\<版本>，写 HKCU DictDir）。
+// 三个 .bin 都在才返回，否则返回空串（用安装目录自带的词库）。
+std::wstring OnlineDictDir();
 
 // 注册表键最后修改时间（设置程序改过设置后，各进程据此重新读取）
 ULONGLONG SettingsStamp();

@@ -4,6 +4,9 @@
 用法:
     python3 compile_dict.py wubi   src/wubi86_jidian.dict.yaml  out/wubi86.bin
     python3 compile_dict.py pinyin src/pinyin_simp.dict.yaml    out/pinyin.bin
+    python3 compile_dict.py pinyin --word-cost 9 a.dict.yaml b.dict.yaml ... out/pinyin.bin
+        多个源文件合并（同字同音取最大权重），用于在线词库（白霜拼音 cn_dicts/*）。
+        --word-cost：整句动态规划里每个词的固定代价，写进文件头（0 = 引擎默认 16）。
 
 二进制格式（小端，详见 engine/src/dict.cpp 中的 FileHeader / RawRecord）:
     FileHeader (64 字节)
@@ -80,29 +83,40 @@ def load_wubi(path):
     return rows
 
 
-def load_pinyin(path):
-    rows = []
+def load_pinyin(paths):
+    if isinstance(paths, str):
+        paths = [paths]
+    best = {}       # (text, syllables) -> [weight, order]
     syllables = set()
-    for order, cols in enumerate(read_body(path)):
+    order = 0
+    for path in paths:
+      for cols in read_body(path):
+        order += 1
         if len(cols) < 2:
             continue
         text, code = cols[0], cols[1].strip()
         syls = code.split()
         if not text.strip() or not syls or not all(PINYIN_SYL_RE.match(s) for s in syls):
             continue
+        if len(cols) > 3 and cols[3].strip():
+            continue        # 第 4 列是错音提示（白霜 corrections），不收
         if len(syls) == 1:
             syllables.add(syls[0])
         try:
             weight = int(cols[2]) if len(cols) > 2 and cols[2].strip() else 0
         except ValueError:
             weight = 0
-        key = "".join(s[0] for s in syls)
-        rows.append((key, text, " ".join(syls), weight, order))
+        k = (text, " ".join(syls))
+        if k in best:
+            best[k][0] = max(best[k][0], weight)
+        else:
+            best[k] = [weight, order]
+    rows = [("".join(s[0] for s in aux.split()), text, aux, w, o) for (text, aux), (w, o) in best.items()]
     rows.sort(key=lambda r: (r[0], -r[3], r[4]))
     return rows, sorted(syllables)
 
 
-def build(kind, rows, syllables=None):
+def build(kind, rows, syllables=None, word_cost=0):
     pool = bytearray()
     offsets = {}
 
@@ -149,7 +163,7 @@ def build(kind, rows, syllables=None):
     out += struct.pack(HEADER_FMT, MAGIC, VERSION, kind, len(rows),
                        rec_offset, str_offset, len(pool),
                        rev_count, rev_offset, syl_offset, len(syl),
-                       0, 0, 0, 0, 0)
+                       int(round(word_cost * 100)), 0, 0, 0, 0)   # 第 12 个字段：词代价 ×100
     out += recs
     out += pool
     out += b"\0" * (rev_offset - len(out))
@@ -159,17 +173,24 @@ def build(kind, rows, syllables=None):
 
 
 def main(argv):
-    if len(argv) != 4 or argv[1] not in ("wubi", "pinyin"):
+    argv = list(argv)
+    word_cost = 0.0
+    if "--word-cost" in argv:
+        i = argv.index("--word-cost")
+        word_cost = float(argv[i + 1])
+        del argv[i:i + 2]
+    if len(argv) < 4 or argv[1] not in ("wubi", "pinyin") or (argv[1] == "wubi" and len(argv) != 4):
         print(__doc__)
         return 2
-    kind, src, dst = argv[1], argv[2], argv[3]
+    kind, srcs, dst = argv[1], argv[2:-1], argv[-1]
+    src = srcs[0]
     if kind == "wubi":
         rows = load_wubi(src)
         data = build(KIND_WUBI, rows)
         extra = ""
     else:
-        rows, syls = load_pinyin(src)
-        data = build(KIND_PINYIN, rows, syls)
+        rows, syls = load_pinyin(srcs)
+        data = build(KIND_PINYIN, rows, syls, word_cost)
         extra = ", %d syllables" % len(syls)
     with open(dst, "wb") as f:
         f.write(data)

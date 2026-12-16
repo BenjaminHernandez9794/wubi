@@ -376,6 +376,54 @@ int main(int argc, char** argv) {
     CHECK_EQ(a.notes, std::string("改动\n• 一"));
   }
 
+  {  // 在线词库清单、gzip 解压
+    using namespace wubi_update;
+    CHECK(CompareDictVersions("202612170300", "202612100300") > 0);
+    CHECK(CompareDictVersions("202612170300", "99") > 0);
+    CHECK(CompareDictVersions("", "1") < 0);
+    CHECK(CompareDictVersions("0042", "42") == 0);
+    const std::string h(64, 'a');
+    std::string f = "{\"name\":\"%s\",\"url\":\"https://github.com/x/%s.gz\",\"size\":10,\"sha256\":\"" + h +
+                    "\",\"raw_size\":20,\"raw_sha256\":\"" + h + "\"}";
+    auto file = [&](const char* n) {
+      std::string s = f;
+      s.replace(s.find("%s"), 2, n);
+      s.replace(s.find("%s"), 2, n);
+      return s;
+    };
+    std::string j = "{\"version\":\"202612170300\",\"format\":1,\"label\":\"2026-12-17\",\"files\":[" +
+                    file("pinyin.bin") + "," + file("wubi86.bin") + "," + file("s2t.bin") + "]}";
+    DictManifest m;
+    CHECK(ParseDictManifest(j, &m));
+    CHECK_EQ(m.format, 1);
+    CHECK_EQ(m.label, std::string("2026-12-17"));
+    CHECK_EQ(m.files.size(), size_t(3));
+    CHECK_EQ(m.files[0].raw_size, uint64_t(20));
+    DictManifest bad;
+    std::string j2 = j;
+    j2.replace(j2.find("s2t.bin"), 7, "../x.dll");
+    CHECK(!ParseDictManifest(j2, &bad));               // 只认三个固定文件名
+    DictManifest bad2;
+    CHECK(!ParseDictManifest("{\"version\":\"20261217\",\"format\":1,\"files\":[" + file("pinyin.bin") + "]}", &bad2));
+    const char gzdata[] = "\x1f\x8b\x08\x08\x00\x00\x00\x00\x02\xff\x78\x2e\x62\x69\x6e\x00\x7b\xb2\x6b\xca\xf3\x35\x53\x9e\x75\xef\x79\x39\x7f\xb3\x42\x46\x6a\x4e\x4e\x3e\x16\xf2\xc5\xfa\xde\xa7\xbb\x26\x73\x3d\x19\x55\x3b\xaa\x76\x54\x2d\x45\x6a\x01\x7b\x36\x12\xbb\x70\x03\x00\x00";
+    std::string gz(gzdata, sizeof(gzdata) - 1), raw;
+    CHECK(Gunzip(gz, &raw));
+    CHECK_EQ(raw.size(), size_t(880));
+    CHECK(raw.compare(0, 12, "五笔拼音") == 0);
+    std::string broken = gz;
+    broken[broken.size() - 12] ^= 0x55;               // 改坏数据：CRC 或 deflate 报错
+    CHECK(!Gunzip(broken, &raw));
+    CHECK(!Gunzip("not gzip at all, really", &raw));
+  }
+
+  {  // 词库热替换：新目录加载失败时保留原来的词库
+    Engine r;
+    CHECK(r.Load(dir, &err));
+    CHECK(!r.Load(dir + "/no-such-dir", &err));
+    CHECK(!r.Query("zg").empty());
+    CHECK(r.Load(dir, &err));                        // 同一目录重新加载
+    CHECK(!r.Query("zg").empty());
+  }
   std::cout << g_passed << " passed, " << g_failed << " failed\n";
   return g_failed == 0 ? 0 : 1;
 }

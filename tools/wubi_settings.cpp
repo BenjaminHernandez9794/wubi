@@ -151,7 +151,7 @@ UINT_PTR kToastTimer = 7;
 enum Field {
   fAutoCommit = 1, fFifth, fEmptyClear, fPrefixHints, fPinyinHint, fCommaPaging, fPunct, fFullShape,
   fLearn, fAdaptivePinyin, fAdaptiveWubi, fTempPinyin, fSmartPunct, fShortcuts, fScope, fScopeUrl,
-  fStatusBar, fSwitchHint, fTraditional, fAutoUpdate,
+  fStatusBar, fSwitchHint, fTraditional, fAutoUpdate, fAutoDict,
   fMode = 50, fVertical, fTheme, fPageSize, fFontSize, fCharset,
 };
 enum BtnId { bDone = 1, bDefaults, bImport, bExport, bClear, bCheckUpdate };
@@ -179,6 +179,7 @@ bool* BoolField(int f) {
     case fSwitchHint: return &s.switch_hint;
     case fTraditional: return &s.traditional;
     case fAutoUpdate: return &s.auto_update;
+    case fAutoDict: return &s.auto_dict_update;
   }
   return nullptr;
 }
@@ -682,10 +683,18 @@ float DrawAbout(float y) {
        }},
       {L"检查更新", last, [&](float r, float cy) { Button(R(r - 96, cy - 17, 96, 34), bCheckUpdate, L"立即检查", false); }},
   });
+  // 在线词库：更新程序写 DictLabel（如 2026-12-17）和 DictDir
+  const bool online = !OnlineDictDir().empty();
+  std::wstring dict_label = ReadSettingString(L"DictLabel");
+  std::wstring dict_sub = online && !dict_label.empty()
+                              ? L"当前词库 " + dict_label + L"，后台下载后自动换上，不打扰"
+                              : L"后台下载最新词库，下载完自动换上，不打扰";
+  y = GroupTitle(y, L"词库更新");
+  y = Card(y, {Tg(L"每天自动更新词库", dict_sub, fAutoDict)});
   y = GroupTitle(y, L"开源数据");
   std::vector<RowSpec> rows = {
       {L"五笔码表", L"极点五笔 86 版（MIT）", nullptr},
-      {L"拼音词库", L"rime pinyin_simp（Apache-2.0）", nullptr},
+      {L"拼音词库", online ? L"白霜拼音 rime-frost（GPL-3.0，在线词库）" : L"rime pinyin_simp（Apache-2.0，内置）", nullptr},
       {L"繁简转换", L"OpenCC（Apache-2.0）", nullptr},
       {L"用户词库位置", L"%APPDATA%\\WubiIME\\user_dict.txt", nullptr},
   };
@@ -1316,8 +1325,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   g_settings.Load();
   g_engine = std::make_unique<wubi::Engine>();
   const std::wstring dir = ExeDir();
-  for (const std::wstring& d : {dir + L"\\data", dir + L"\\..\\data"}) {
-    if (g_engine->Load(U(d), nullptr)) {
+  for (const std::wstring& d : {OnlineDictDir(), dir + L"\\data", dir + L"\\..\\data"}) {
+    if (!d.empty() && g_engine->Load(U(d), nullptr)) {
       g_engine_ok = true;
       break;
     }

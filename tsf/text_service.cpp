@@ -172,18 +172,40 @@ STDMETHODIMP TextService::Deactivate() {
 }
 
 bool TextService::LoadEngine() {
+  // 优先用在线更新的词库（%LOCALAPPDATA%\WubiIME\dicts\<版本>，由 wubi_update.exe 下载并写 HKCU DictDir）
   // 安装布局（v0.5.1 起）：DLL 在 System32\IME\WubiIME，词库在 <安装目录>\data\*.bin（由 InstallRoot() 回指）
   // 旧布局 / 免安装包：<目录>\x64\wubi_tsf.dll + <目录>\data
   const std::wstring dir = ModuleDir();
   const std::wstring root = InstallRoot();
-  const std::wstring candidates[] = {root + L"\\data", dir + L"\\data", dir + L"\\..\\data", dir};
+  const std::wstring candidates[] = {OnlineDictDir(), root + L"\\data", dir + L"\\data", dir + L"\\..\\data", dir};
   for (const auto& d : candidates) {
+    if (d.empty()) continue;
     if (FileExists(d + L"\\wubi86.bin") && FileExists(d + L"\\pinyin.bin")) {
       std::string err;
-      if (engine_.Load(WideToUtf8(d), &err)) return true;
+      if (engine_.Load(WideToUtf8(d), &err)) {
+        dict_dir_ = d;
+        DebugLog("dict dir: %ls", d.c_str());
+        return true;
+      }
+      DebugLog("dict load failed (%ls): %s", d.c_str(), err.c_str());
     }
   }
   return false;
+}
+
+// 更新程序换了在线词库（DictDir 变了）：不在组字时换上新词库，加载失败继续用原来的
+void TextService::ReloadDictsIfChanged() {
+  if (!engine_loaded_ || engine_.composing()) return;
+  std::wstring d = OnlineDictDir();
+  if (d.empty() || _wcsicmp(d.c_str(), dict_dir_.c_str()) == 0) return;
+  std::string err;
+  if (engine_.Load(WideToUtf8(d), &err)) {
+    dict_dir_ = d;
+    DebugLog("dict reloaded: %ls", d.c_str());
+  } else {
+    DebugLog("dict reload failed (%ls): %s", d.c_str(), err.c_str());
+  }
+  dict_check_pending_ = false;
 }
 
 bool TextService::InitThreadMgrSink() {
@@ -377,8 +399,13 @@ void TextService::SettingsChanged() {
 
 void TextService::CheckSettings() {
   ULONGLONG s = SettingsStamp();
-  if (s == settings_stamp_) return;
+  if (s == settings_stamp_) {
+    if (dict_check_pending_ && !engine_.composing()) ReloadDictsIfChanged();
+    return;
+  }
   settings_stamp_ = s;
+  dict_check_pending_ = true;
+  ReloadDictsIfChanged();
   settings_.Load();
   settings_.ApplyTo(&engine_.config());
   if (langbar_) langbar_->Refresh();

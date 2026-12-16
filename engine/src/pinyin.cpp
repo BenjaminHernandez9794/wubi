@@ -10,7 +10,7 @@ namespace wubi {
 
 // 每个词的固定代价：词典权重是出现次数，单字权重远大于词，代价要足够大才会选多字词。
 // 16 是用一组常用句子比较后选的值（见 docs/design-v1.md）。
-static double WordCost() { return 16.0; }
+static double DefaultWordCost() { return 16.0; }
 
 namespace {
 
@@ -178,7 +178,8 @@ Pinyin::Result Pinyin::Lookup(std::string_view input, Charset charset, size_t li
   // 2. 整句：无整串词时，用动态规划找总分最高的分词（词频对数 - 每个词的固定代价，
   //    倾向于更少、更常用的词），取代原来的“从左到右最长词”
   if (!has_full_match && n >= 2) {
-    const double kWordCost = WordCost();
+    // 不同词库的权重尺度不同，词库文件头可带自己的代价（白霜拼音用 compile_dict.py --word-cost）
+    const double kWordCost = dict_->WordCost() > 0 ? dict_->WordCost() : DefaultWordCost();
     std::vector<double> score(n + 1, -1e18);
     std::vector<size_t> from(n + 1, 0);
     std::vector<uint32_t> pick(n + 1, 0);

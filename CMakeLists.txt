@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
-project(WubiIME CXX)
-set(WUBI_VERSION "0.5.1")
+project(WubiIME C CXX)
+set(WUBI_VERSION "0.6.0")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,6 +25,15 @@ add_library(wubi_engine STATIC
   engine/src/s2t.cpp
 )
 target_include_directories(wubi_engine PUBLIC engine/include PRIVATE engine/src)
+
+# ---- zlib 的 puff（解 gzip，在线词库用；zlib 许可）----
+add_library(puff STATIC third_party/puff/puff.c)
+target_include_directories(puff PUBLIC third_party/puff)
+if(MSVC)
+  target_compile_options(puff PRIVATE /W0)
+else()
+  target_compile_options(puff PRIVATE -w)
+endif()
 
 # ---- 词典编译：python3 data/compile_dict.py ----
 find_package(Python3 COMPONENTS Interpreter)
@@ -52,7 +61,7 @@ target_link_libraries(wubi_cli PRIVATE wubi_engine)
 # ---- 单元测试 ----
 enable_testing()
 add_executable(engine_tests tests/engine_tests.cpp)
-target_link_libraries(engine_tests PRIVATE wubi_engine)
+target_link_libraries(engine_tests PRIVATE wubi_engine puff)
 add_test(NAME engine_tests COMMAND engine_tests ${DICT_OUT})
 
 # ---- TSF 前端（仅 Windows）----
@@ -99,7 +108,7 @@ if(WIN32)
   add_executable(wubi_update WIN32 tools/wubi_update.cpp tsf/settings.cpp tools/wubi_update.rc)
   target_include_directories(wubi_update PRIVATE tsf tools)
   target_compile_definitions(wubi_update PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WUBI_VERSION_STR="${WUBI_VERSION}")
-  target_link_libraries(wubi_update PRIVATE wubi_engine winhttp bcrypt comctl32 shell32 ole32 user32 advapi32)
+  target_link_libraries(wubi_update PRIVATE wubi_engine puff winhttp bcrypt comctl32 shell32 ole32 user32 advapi32)
   if(MINGW)
     target_link_options(wubi_update PRIVATE -municode -static -static-libgcc -static-libstdc++)
   endif()

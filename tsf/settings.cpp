@@ -78,6 +78,7 @@ void Settings::Load() {
   shortcuts = ReadBool(key, L"Shortcuts", shortcuts);
   traditional = ReadBool(key, L"Traditional", traditional);
   auto_update = ReadBool(key, L"AutoUpdate", auto_update);
+  auto_dict_update = ReadBool(key, L"AutoDictUpdate", auto_dict_update);
   update_mirror = ReadString(key, L"UpdateMirror", update_mirror);
   status_x = static_cast<int>(ReadDword(key, L"StatusX", static_cast<DWORD>(status_x)));
   status_y = static_cast<int>(ReadDword(key, L"StatusY", static_cast<DWORD>(status_y)));
@@ -115,6 +116,7 @@ void Settings::Save() const {
   WriteDword(key, L"Shortcuts", shortcuts);
   WriteDword(key, L"Traditional", traditional);
   WriteDword(key, L"AutoUpdate", auto_update);
+  WriteDword(key, L"AutoDictUpdate", auto_dict_update);
   WriteString(key, L"UpdateMirror", update_mirror);
   RegCloseKey(key);
 }
@@ -205,6 +207,16 @@ bool SystemUsesDarkTheme() {
   DWORD light = ReadDword(key, L"AppsUseLightTheme", 1);
   RegCloseKey(key);
   return light == 0;
+}
+
+std::wstring OnlineDictDir() {
+  std::wstring d = ReadSettingString(L"DictDir");
+  if (d.empty()) return {};
+  for (const wchar_t* f : {L"\\wubi86.bin", L"\\pinyin.bin", L"\\s2t.bin"}) {
+    DWORD a = GetFileAttributesW((d + f).c_str());
+    if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) return {};
+  }
+  return d;
 }
 
 std::string UserDictPath() {

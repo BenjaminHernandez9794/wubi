@@ -194,5 +194,13 @@ Section "Uninstall"
   RMDir /REBOOTOK "$INSTDIR"
   Delete "$SMPROGRAMS\${APPNAME} 设置.lnk"
   DeleteRegKey HKLM "${UNINST_KEY}"
+  ; 在线词库（当前用户的 %LOCALAPPDATA%\WubiIME\dicts）可以重新下载，删掉；DictDir 清掉后重装会重新下载
+  SetShellVarContext current
+  RMDir /r /REBOOTOK "$LOCALAPPDATA\WubiIME\dicts"
+  RMDir "$LOCALAPPDATA\WubiIME"
+  DeleteRegValue HKCU "Software\WubiIME" "DictDir"
+  DeleteRegValue HKCU "Software\WubiIME" "DictVersion"
+  DeleteRegValue HKCU "Software\WubiIME" "DictLabel"
+  DeleteRegValue HKCU "Software\WubiIME" "LastDictCheck"
   ; 用户词库（%APPDATA%\WubiIME）和设置（HKCU\Software\WubiIME）保留，重装后继续使用
 SectionEnd

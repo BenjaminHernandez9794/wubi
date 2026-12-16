@@ -92,6 +92,7 @@ bool Dict::Load(const std::string& path, std::string* error) {
   str_size_ = h.str_size;
   rev_count_ = h.rev_count;
   rev_offset_ = h.rev_offset;
+  word_cost_ = h.reserved[0] / 100.0;  // 0 = 用引擎默认值
 
   syllables_.clear();
   std::string_view syl(reinterpret_cast<const char*>(d + h.syl_offset), h.syl_size);

@@ -34,6 +34,8 @@ class Dict {
   std::string_view Text(uint32_t i) const;
   std::string_view Aux(uint32_t i) const;   // 拼音：全拼（空格分隔）
   uint32_t Weight(uint32_t i) const;
+  // 整句里每个词的固定代价（文件头 reserved[0]/100）；0 表示词库没指定
+  double WordCost() const { return word_cost_; }
   Charset CharsetOf(uint32_t i) const;
 
   // key 完全相等的记录区间 [first, second)
@@ -63,6 +65,7 @@ class Dict {
   uint32_t str_size_ = 0;
   uint32_t rev_count_ = 0;
   uint32_t rev_offset_ = 0;
+  double word_cost_ = 0;
   std::vector<std::string> syllables_;
 };
 
