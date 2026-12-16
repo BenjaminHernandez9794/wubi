@@ -258,6 +258,24 @@ bool WriteWholeFile(const std::wstring& path, const std::string& data) {
   return ok;
 }
 
+bool ReadWholeFile(const std::wstring& path, std::string* out, uint64_t limit) {
+  HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  if (f == INVALID_HANDLE_VALUE) return false;
+  LARGE_INTEGER sz;
+  bool ok = GetFileSizeEx(f, &sz) && static_cast<uint64_t>(sz.QuadPart) <= limit;
+  if (ok) {
+    out->assign(static_cast<size_t>(sz.QuadPart), '\0');
+    size_t off = 0;
+    while (ok && off < out->size()) {
+      DWORD chunk = static_cast<DWORD>(std::min<size_t>(out->size() - off, 1u << 20)), r = 0;
+      ok = ReadFile(f, &(*out)[off], chunk, &r, nullptr) && r == chunk;
+      off += chunk;
+    }
+  }
+  CloseHandle(f);
+  return ok;
+}
+
 std::string HashHex(const std::string& data) {
   Sha256 h;
   size_t off = 0;
@@ -304,29 +322,41 @@ bool CheckDicts() {
   DictManifest m;
   if (!FetchBlob(http, mirror, DictsJsonUrl(), 1 << 20, &body, &err)) { DictLog(L"读取 dicts.json 失败：" + err); return false; }
   if (!ParseDictManifest(body, &m)) { DictLog(L"dicts.json 格式不对"); return false; }
-  wubi_tsf::WriteSettingQword(L"LastDictCheck", NowFt());
-  if (m.format != kDictFormat) { DictLog(L"词库格式 " + std::to_wstring(m.format) + L" 需要新版输入法"); return true; }
+  // LastDictCheck 只在检查完成（已是最新或换好新词库）时写；失败的话常驻进程下个小时再试
+  auto done = [] { wubi_tsf::WriteSettingQword(L"LastDictCheck", NowFt()); };
+  if (m.format != kDictFormat) { DictLog(L"词库格式 " + std::to_wstring(m.format) + L" 需要新版输入法"); done(); return true; }
   const std::string local = U(wubi_tsf::ReadSettingString(L"DictVersion"));
-  if (CompareDictVersions(m.version, local) <= 0 && !wubi_tsf::OnlineDictDir().empty()) { DictLog(L""); return true; }
+  if (CompareDictVersions(m.version, local) <= 0 && !wubi_tsf::OnlineDictDir().empty()) { DictLog(L""); done(); return true; }
 
   const std::wstring root = DictRoot();
   if (root.empty()) { DictLog(L"找不到 LocalAppData"); return false; }
   SHCreateDirectoryExW(nullptr, root.c_str(), nullptr);
   GrantAppContainerRead(root);
+  // 同一版本下载到一半失败时保留 .part 里已经校验过的文件，下次只补缺的
   const std::wstring part = root + L"\\" + W(m.version) + L".part";
-  RemoveTree(part);
-  if (!CreateDirectoryW(part.c_str(), nullptr)) { DictLog(L"无法创建 " + part); return false; }
+  CreateDirectoryW(part.c_str(), nullptr);
+  if (GetFileAttributesW(part.c_str()) == INVALID_FILE_ATTRIBUTES) { DictLog(L"无法创建 " + part); return false; }
 
   for (const auto& f : m.files) {
-    std::string gz, raw;
-    if (!FetchBlob(http, mirror, f.url, f.size + 1, &gz, &err)) { DictLog(L"下载 " + W(f.name) + L" 失败：" + err); RemoveTree(part); return false; }
-    if (gz.size() != f.size || HashHex(gz) != Lower(f.sha256)) { DictLog(W(f.name) + L" 校验不一致"); RemoveTree(part); return false; }
+    const std::wstring target = part + L"\\" + W(f.name);
+    std::string raw;
+    if (ReadWholeFile(target, &raw, f.raw_size + 1) && raw.size() == f.raw_size && HashHex(raw) == Lower(f.raw_sha256))
+      continue;  // 上次已经下好
+    std::string gz;
+    bool got = false;
+    for (int attempt = 0; attempt < 3 && !got; ++attempt) {  // github.com 偶尔连不上，重试几次
+      if (attempt) Sleep(5000 * attempt);
+      got = FetchBlob(http, mirror, f.url, f.size + 1, &gz, &err);
+      if (got && (gz.size() != f.size || HashHex(gz) != Lower(f.sha256))) { got = false; err = L"校验不一致"; }
+    }
+    if (!got) { DictLog(L"下载 " + W(f.name) + L" 失败：" + err); return false; }
     if (!Gunzip(gz, &raw, f.raw_size) || raw.size() != f.raw_size || HashHex(raw) != Lower(f.raw_sha256)) {
-      DictLog(W(f.name) + L" 解压失败"); RemoveTree(part); return false;
+      DictLog(W(f.name) + L" 解压失败");
+      return false;
     }
     gz.clear();
     gz.shrink_to_fit();
-    if (!WriteWholeFile(part + L"\\" + W(f.name), raw)) { DictLog(L"写入 " + W(f.name) + L" 失败"); RemoveTree(part); return false; }
+    if (!WriteWholeFile(target, raw)) { DictLog(L"写入 " + W(f.name) + L" 失败"); return false; }
   }
   {  // 试加载一遍，确认引擎能用
     wubi::Engine e;
@@ -347,6 +377,7 @@ bool CheckDicts() {
   wubi_tsf::WriteSettingString(L"DictLabel", W(m.label));
   wubi_tsf::WriteSettingString(L"DictDir", dest);  // 最后写：输入法看到它就换词库
   DictLog(L"");
+  done();
 
   // 清理：只留新目录和上一个（正在运行的程序可能还映射着它，下次再删）
   WIN32_FIND_DATAW fd;
@@ -571,7 +602,9 @@ int Daemon() {
     ULONGLONG last = wubi_tsf::ReadSettingQword(L"LastUpdateCheck");
     ULONGLONG now = NowFt();
     ULONGLONG dlast = wubi_tsf::ReadSettingQword(L"LastDictCheck");
-    if (s.auto_dict_update && (dlast == 0 || now < dlast || now - dlast >= 24 * kHour)) CheckDicts();
+    // 还没有在线词库（首次安装、上次没下完）就每小时试一次，有了之后每天检查一次
+    bool no_dict = wubi_tsf::OnlineDictDir().empty();
+    if (s.auto_dict_update && (no_dict || dlast == 0 || now < dlast || now - dlast >= 24 * kHour)) CheckDicts();
     if (s.auto_update && (last == 0 || now < last || now - last >= 24 * kHour)) Check(false);
     Sleep(60 * 60 * 1000);
   }

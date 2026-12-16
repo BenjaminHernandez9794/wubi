@@ -116,7 +116,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 - 内容：白霜拼音 rime-frost（`cn_dicts/8105 base ext others`，GPL-3.0）编成 pinyin.bin，极点五笔 86（MIT）编成 wubi86.bin，OpenCC（Apache-2.0）编成 s2t.bin；各自 gzip，dicts.json 记录每个文件压缩前后的大小和 SHA256
 - CI：`.github/workflows/dicts.yml` 每周一（北京时间 03:00）拉上游，`data/build_online_dicts.sh` 编译、`data/make_dicts_manifest.py` 打包；上游和编译脚本都没变就不发布，可手动 workflow_dispatch（force 强制发布）
 - 白霜的权重尺度和 pinyin_simp 不同，整句每词代价写在 .bin 文件头（`compile_dict.py --word-cost 20`），旧版引擎会忽略
-- 更新程序：`wubi_update.exe` 常驻时每 24 小时检查（设置“每天自动更新词库”，注册表 AutoDictUpdate，默认开）；`--dicts` 只更新词库，`--check` 时也会顺便更新。下载（可走镜像，失败直连）→ 核对 .gz 的大小和 SHA256 → 解压（zlib 的 puff，`third_party/puff`）→ 核对解压后的 SHA256 → 试加载 → 放到 `%LOCALAPPDATA%\WubiIME\dicts\<版本>` 并给 ALL APPLICATION PACKAGES 读权限 → 写 HKCU `DictDir`/`DictVersion`/`DictLabel`/`LastDictCheck`；失败原因写 `DictLastError`
+- 更新程序：`wubi_update.exe` 常驻时每 24 小时检查（设置“每天自动更新词库”，注册表 AutoDictUpdate，默认开）；`--dicts` 只更新词库，`--check` 时也会顺便更新；还没有在线词库时每小时重试，每个文件重试 3 次，已校验的文件保留在 `<版本>.part` 下次续上。下载（可走镜像，失败直连）→ 核对 .gz 的大小和 SHA256 → 解压（zlib 的 puff，`third_party/puff`）→ 核对解压后的 SHA256 → 试加载 → 放到 `%LOCALAPPDATA%\WubiIME\dicts\<版本>` 并给 ALL APPLICATION PACKAGES 读权限 → 写 HKCU `DictDir`/`DictVersion`/`DictLabel`/`LastDictCheck`；失败原因写 `DictLastError`
 - 输入法 DLL：启动时优先用 `DictDir`；注册表变了就在不组字的时候换上新词库（`Engine::Load` 先在临时对象里验证，失败保留旧词库）；只保留当前和上一版目录
 - 卸载时删除当前用户的在线词库目录和 DictDir 等值
 
