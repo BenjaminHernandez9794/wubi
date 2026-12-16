@@ -45,6 +45,10 @@ std::string WideToUtf8(const std::wstring& s);
 
 // DLL 所在目录（末尾不带反斜杠）
 std::wstring ModuleDir();
+// 安装根目录（data\、wubi_settings.exe、wubi_update.exe 所在处）。
+// v0.5.1 起 TSF DLL 装在 System32\IME\WubiIME（x86 在 SysWOW64\IME\WubiIME），不再和数据放一起，
+// 由安装程序写 HKLM\Software\WubiIME\InstallDir 回指；读不到时退回 DLL 上一级目录（旧布局）。
+std::wstring InstallRoot();
 
 // 简单的 COM 智能指针，避免依赖 ATL / WRL（mingw 没有）
 template <class T>

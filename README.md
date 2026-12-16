@@ -58,14 +58,16 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 
 推荐：从 GitHub Releases 下载 `wubi-ime-setup-<版本>.exe`，双击安装（需要管理员权限，可选安装目录，默认 `C:\Program Files\WubiIME`）。
 
+输入法 DLL 固定装在系统目录：64 位 `C:\Windows\System32\IME\WubiIME\wubi_tsf.dll`，32 位 `C:\Windows\SysWOW64\IME\WubiIME\wubi_tsf.dll`（v0.5.1 起；CS2 等开启 Trusted Mode 的游戏只加载系统目录里的输入法）。词库、设置程序、更新程序仍在安装目录，DLL 通过 `HKLM\Software\WubiIME\InstallDir` 找到它们。
+
 - 安装程序会注册 64 位和 32 位 DLL、给 UWP/搜索框读权限、在开始菜单放“五笔拼音混输 设置”、在“应用和功能”里登记卸载项
-- 升级直接运行新版安装程序即可：正被程序占用的旧 DLL 会改名，重启后删除；已打开的程序重启后用上新版
+- 升级直接运行新版安装程序即可：正被程序占用的旧 DLL 会改名，重启后删除；已打开的程序重启后用上新版。从 0.5.0 及以前升级时，安装目录下旧的 `x64\`、`x86\` DLL 会被清掉
 - 静默安装：`wubi-ime-setup-x.y.z.exe /S /D=C:\路径`（`/D` 必须放最后，不加引号）
 - 卸载：应用和功能 → 五笔拼音混输；用户词库和设置会保留
 - 设置 → 时间和语言 → 语言和区域 → 中文(简体) → 语言选项 → 键盘，确认有“五笔拼音混输”，Win+空格 切换
 - 安装程序没有代码签名，SmartScreen 可能提示“未知发布者”，点“更多信息 → 仍要运行”
 
-也可以用压缩包里的 `install.bat` / `uninstall.bat`（PowerShell 脚本，装到 Program Files）。
+也可以用压缩包里的 `install.bat` / `uninstall.bat`（PowerShell 脚本，DLL 装到 System32\IME\WubiIME，其余装到 Program Files）。
 
 ## 按键（TSF 前端）
 
@@ -168,6 +170,6 @@ wubi_cli [--data 目录] [--mode wubi|mixed|pinyin] [--page N] [-c 命令]...
 ## 已知限制（后续阶段处理）
 
 - 已在 Win10 真机测试（记事本、Edge、开始菜单搜索），见 docs/test-v0.2.md、docs/test-v0.3.md；UIless 接口还没有在真实全屏游戏里验证
-- 未签名：部分安全软件可能拦截注册；装在 Program Files 以外时需给 ALL APPLICATION PACKAGES 读权限，UWP/搜索框才能加载
+- 未签名：部分安全软件可能拦截注册；CS2 的 Trusted Mode 除了要求 DLL 在系统目录，还要求有代码签名，所以未签名版本在 CS2 里仍可能切不出来（启动项加 `-allow_third_party_software` 可放行）；装在 Program Files 以外时需给 ALL APPLICATION PACKAGES 读权限，UWP/搜索框才能加载
 
 - 整句只用词频（没有二元语言模型），长句仍可能选错个别字

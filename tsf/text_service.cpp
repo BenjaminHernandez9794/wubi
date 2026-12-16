@@ -172,9 +172,11 @@ STDMETHODIMP TextService::Deactivate() {
 }
 
 bool TextService::LoadEngine() {
-  // 安装布局：<安装目录>\x64\wubi_tsf.dll、<安装目录>\x86\wubi_tsf.dll、<安装目录>\data\*.bin
+  // 安装布局（v0.5.1 起）：DLL 在 System32\IME\WubiIME，词库在 <安装目录>\data\*.bin（由 InstallRoot() 回指）
+  // 旧布局 / 免安装包：<目录>\x64\wubi_tsf.dll + <目录>\data
   const std::wstring dir = ModuleDir();
-  const std::wstring candidates[] = {dir + L"\\data", dir + L"\\..\\data", dir};
+  const std::wstring root = InstallRoot();
+  const std::wstring candidates[] = {root + L"\\data", dir + L"\\data", dir + L"\\..\\data", dir};
   for (const auto& d : candidates) {
     if (FileExists(d + L"\\wubi86.bin") && FileExists(d + L"\\pinyin.bin")) {
       std::string err;
@@ -482,14 +484,16 @@ void TextService::ApplyMenuCommand(UINT id) {
     case LangBarButton::kMenuTraditional: settings_.traditional = !settings_.traditional; break;
     case LangBarButton::kMenuCheckUpdate: {
       std::wstring dir = ModuleDir();
-      std::wstring exe = dir + L"\\..\\wubi_update.exe";
+      std::wstring exe = InstallRoot() + L"\\wubi_update.exe";
+      if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) exe = dir + L"\\..\\wubi_update.exe";
       if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) exe = dir + L"\\wubi_update.exe";
       ShellExecuteW(nullptr, L"open", exe.c_str(), L"--check", nullptr, SW_SHOWNORMAL);
       return;
     }
     case LangBarButton::kMenuSettings: {
       std::wstring dir = ModuleDir();
-      std::wstring exe = dir + L"\\..\\wubi_settings.exe";
+      std::wstring exe = InstallRoot() + L"\\wubi_settings.exe";
+      if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) exe = dir + L"\\..\\wubi_settings.exe";
       if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) exe = dir + L"\\wubi_settings.exe";
       ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       return;

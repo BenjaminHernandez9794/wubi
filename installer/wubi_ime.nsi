@@ -1,6 +1,11 @@
 ; 五笔拼音混输 安装程序（NSIS 3，Unicode）
 ; 用法：makensis -DVERSION=0.3.0 -DSRC=<打包目录> -DOUT=<输出 exe> installer/wubi_ime.nsi
 ; 打包目录布局：x64\wubi_tsf.dll  x86\wubi_tsf.dll  data\*  wubi_settings.exe  wubi_update.exe
+; 安装布局（v0.5.1 起）：
+;   TSF DLL  → C:\Windows\System32\IME\WubiIME\wubi_tsf.dll（64 位）、C:\Windows\SysWOW64\IME\WubiIME\wubi_tsf.dll（32 位）
+;              CS2 等开启 Trusted Mode 的游戏只加载系统目录下的输入法 DLL（同时还要求代码签名）
+;   其余文件 → $INSTDIR（默认 Program Files\WubiIME）：data\、wubi_settings.exe、wubi_update.exe
+;   DLL 通过 HKLM\Software\WubiIME\InstallDir 找到 $INSTDIR
 
 Unicode true
 !include "MUI2.nsh"
@@ -47,7 +52,9 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT / Apache-2.0（词库）"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
-; 64 位系统：$WINDIR\Sysnative 是 64 位 regsvr32（安装程序本身是 32 位）
+!define SUBDIR "IME\WubiIME"
+
+; 64 位系统：$WINDIR\Sysnative 是 64 位 regsvr32（安装程序本身是 32 位；需在文件重定向开启时调用）
 !macro RegDll ARCH DLL UNREG
   ${If} ${RunningX64}
     ${If} "${ARCH}" == "x64"
@@ -60,18 +67,25 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT / Apache-2.0（词库）"
   ${EndIf}
 !macroend
 
-; 正被程序占用的 DLL 不能覆盖：先改名，重启后删除
-!macro ReplaceDll ARCH
-  ${If} ${FileExists} "$INSTDIR\${ARCH}\wubi_tsf.dll"
+; 正被程序占用的 DLL 不能删：先改名，重启后删除
+!macro DropDll PATH
+  ${If} ${FileExists} "${PATH}"
     ClearErrors
-    Delete "$INSTDIR\${ARCH}\wubi_tsf.dll"
+    Delete "${PATH}"
     ${If} ${Errors}
       System::Call 'kernel32::GetTickCount() i .r0'
-      Rename "$INSTDIR\${ARCH}\wubi_tsf.dll" "$INSTDIR\${ARCH}\wubi_tsf.dll.old$0"
-      Delete /REBOOTOK "$INSTDIR\${ARCH}\wubi_tsf.dll.old$0"
+      Rename "${PATH}" "${PATH}.old$0"
+      Delete /REBOOTOK "${PATH}.old$0"
     ${EndIf}
   ${EndIf}
-  SetOutPath "$INSTDIR\${ARCH}"
+!macroend
+
+; 把 SRC\ARCH\wubi_tsf.dll 放进 DIR（DIR 是真实路径；调用方负责关闭/打开文件重定向）
+!macro PutDll ARCH DIR
+  CreateDirectory "${DIR}"
+  Delete "${DIR}\wubi_tsf.dll.old*"
+  !insertmacro DropDll "${DIR}\wubi_tsf.dll"
+  SetOutPath "${DIR}"
   File "${SRC}\${ARCH}\wubi_tsf.dll"
 !macroend
 
@@ -81,14 +95,24 @@ Section "安装"
     SetRegView 64
   ${EndIf}
 
-  ; 清理以前留下的旧 DLL
+  ; 0.5.0 及以前把 DLL 装在 $INSTDIR\x64、$INSTDIR\x86：删掉（占用中的改名，重启后删）。
+  ; 不先反注册：同一个 CLSID 稍后从系统目录重新注册，InprocServer32 直接改指新位置，输入法列表不受影响
+  !insertmacro DropDll "$INSTDIR\x64\wubi_tsf.dll"
+  !insertmacro DropDll "$INSTDIR\x86\wubi_tsf.dll"
   Delete "$INSTDIR\x64\wubi_tsf.dll.old*"
   Delete "$INSTDIR\x86\wubi_tsf.dll.old*"
+  RMDir "$INSTDIR\x64"
+  RMDir "$INSTDIR\x86"
 
+  ; TSF DLL 装进系统目录
   ${If} ${RunningX64}
-    !insertmacro ReplaceDll "x64"
+    ${DisableX64FSRedirection}
+    !insertmacro PutDll "x64" "$WINDIR\System32\${SUBDIR}"
+    ${EnableX64FSRedirection}
+    !insertmacro PutDll "x86" "$WINDIR\SysWOW64\${SUBDIR}"
+  ${Else}
+    !insertmacro PutDll "x86" "$SYSDIR\${SUBDIR}"
   ${EndIf}
-  !insertmacro ReplaceDll "x86"
 
   ; 更新程序、设置程序正在运行时不能覆盖：先结束（设置是即时保存的，不会丢）
   nsExec::Exec 'taskkill /F /IM wubi_update.exe'
@@ -105,10 +129,15 @@ Section "安装"
   ; UWP 程序、开始菜单搜索在 AppContainer 里运行，需要读权限
   nsExec::Exec 'icacls "$INSTDIR" /grant *S-1-15-2-1:(OI)(CI)RX /T /Q'
 
+  ; DLL 回指安装目录（读 data\ 和设置/更新程序）；先写再注册
+  WriteRegStr HKLM "Software\WubiIME" "InstallDir" "$INSTDIR"
+
   ${If} ${RunningX64}
-    !insertmacro RegDll "x64" "$INSTDIR\x64\wubi_tsf.dll" ""
+    !insertmacro RegDll "x64" "$WINDIR\System32\${SUBDIR}\wubi_tsf.dll" ""
+    !insertmacro RegDll "x86" "$WINDIR\SysWOW64\${SUBDIR}\wubi_tsf.dll" ""
+  ${Else}
+    !insertmacro RegDll "x86" "$SYSDIR\${SUBDIR}\wubi_tsf.dll" ""
   ${EndIf}
-  !insertmacro RegDll "x86" "$INSTDIR\x86\wubi_tsf.dll" ""
 
   CreateShortCut "$SMPROGRAMS\${APPNAME} 设置.lnk" "$INSTDIR\wubi_settings.exe"
 
@@ -132,16 +161,29 @@ Section "Uninstall"
   SetShellVarContext all
   ${If} ${RunningX64}
     SetRegView 64
-    !insertmacro RegDll "x64" "$INSTDIR\x64\wubi_tsf.dll" "/u"
+    !insertmacro RegDll "x64" "$WINDIR\System32\${SUBDIR}\wubi_tsf.dll" "/u"
+    !insertmacro RegDll "x86" "$WINDIR\SysWOW64\${SUBDIR}\wubi_tsf.dll" "/u"
+    ${DisableX64FSRedirection}
+    Delete /REBOOTOK "$WINDIR\System32\${SUBDIR}\wubi_tsf.dll"
+    Delete /REBOOTOK "$WINDIR\System32\${SUBDIR}\wubi_tsf.dll.old*"
+    RMDir /REBOOTOK "$WINDIR\System32\${SUBDIR}"
+    ${EnableX64FSRedirection}
+    Delete /REBOOTOK "$WINDIR\SysWOW64\${SUBDIR}\wubi_tsf.dll"
+    Delete /REBOOTOK "$WINDIR\SysWOW64\${SUBDIR}\wubi_tsf.dll.old*"
+    RMDir /REBOOTOK "$WINDIR\SysWOW64\${SUBDIR}"
+  ${Else}
+    !insertmacro RegDll "x86" "$SYSDIR\${SUBDIR}\wubi_tsf.dll" "/u"
+    Delete /REBOOTOK "$SYSDIR\${SUBDIR}\wubi_tsf.dll"
+    Delete /REBOOTOK "$SYSDIR\${SUBDIR}\wubi_tsf.dll.old*"
+    RMDir /REBOOTOK "$SYSDIR\${SUBDIR}"
   ${EndIf}
-  !insertmacro RegDll "x86" "$INSTDIR\x86\wubi_tsf.dll" "/u"
-
-  Delete /REBOOTOK "$INSTDIR\x64\wubi_tsf.dll"
-  Delete /REBOOTOK "$INSTDIR\x86\wubi_tsf.dll"
-  Delete /REBOOTOK "$INSTDIR\x64\wubi_tsf.dll.old*"
-  Delete /REBOOTOK "$INSTDIR\x86\wubi_tsf.dll.old*"
+  ; 旧布局残留
+  Delete /REBOOTOK "$INSTDIR\x64\wubi_tsf.dll*"
+  Delete /REBOOTOK "$INSTDIR\x86\wubi_tsf.dll*"
   RMDir /REBOOTOK "$INSTDIR\x64"
   RMDir /REBOOTOK "$INSTDIR\x86"
+  DeleteRegValue HKLM "Software\WubiIME" "InstallDir"
+  DeleteRegKey /ifempty HKLM "Software\WubiIME"
   RMDir /r "$INSTDIR\data"
   nsExec::Exec 'taskkill /F /IM wubi_update.exe'
   nsExec::Exec 'taskkill /F /IM wubi_settings.exe'

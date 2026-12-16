@@ -52,4 +52,21 @@ std::wstring ModuleDir() {
   return slash == std::wstring::npos ? std::wstring() : p.substr(0, slash);
 }
 
+std::wstring InstallRoot() {
+  HKEY key = nullptr;
+  // 32 位 DLL 也读 64 位视图，安装程序只写一份
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\WubiIME", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
+    wchar_t buf[MAX_PATH * 2] = {};
+    DWORD type = 0, size = sizeof(buf) - sizeof(wchar_t);
+    LONG rc = RegQueryValueExW(key, L"InstallDir", nullptr, &type, reinterpret_cast<BYTE*>(buf), &size);
+    RegCloseKey(key);
+    if (rc == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ)) {
+      std::wstring p(buf);
+      while (!p.empty() && (p.back() == L'\\' || p.back() == L'/')) p.pop_back();
+      if (!p.empty()) return p;
+    }
+  }
+  return ModuleDir() + L"\\..";
+}
+
 }  // namespace wubi_tsf

@@ -1,3 +1,19 @@
+## 五笔拼音混输 v0.5.1
+
+### 下载
+- **wubi-ime-setup-0.5.1.exe**：安装程序（推荐），可直接覆盖安装旧版本
+- **wubi-ime-windows-v0.5.1.zip**：免安装包
+
+安装程序没有代码签名，SmartScreen 可能提示“未知发布者”，点“更多信息 → 仍要运行”。
+
+### 改动：输入法 DLL 改装到系统目录
+- 64 位 DLL 装到 `C:\Windows\System32\IME\WubiIME`，32 位装到 `C:\Windows\SysWOW64\IME\WubiIME`。CS2 等开启 Trusted Mode 的游戏只加载系统目录里的输入法 DLL
+- 词库、设置、更新程序仍在安装目录（默认 `C:\Program Files\WubiIME`）
+- 从旧版覆盖安装会自动清掉安装目录下旧的 `x64\`、`x86\` DLL，输入法列表不用重新添加；已打开的程序重启后用上新版
+- 注意：CS2 还要求输入法 DLL 有代码签名，本版本未签名，在 CS2 里可能仍切不出来；可在 CS2 启动项加 `-allow_third_party_software` 放行
+
+---
+
 ## 五笔拼音混输 v0.5.0
 
 ### 下载
