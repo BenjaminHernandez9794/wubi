@@ -619,6 +619,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
   INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS};
   InitCommonControlsEx(&icc);
   std::wstring c = cmd ? cmd : L"";
+  wubi_tsf::GrantAppContainerReadAccess();
   if (c.find(L"--dicts") != std::wstring::npos) {  // 只更新词库（静默）
     return CheckDicts() ? 0 : 1;
   }

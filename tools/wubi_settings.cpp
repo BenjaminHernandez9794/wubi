@@ -1304,6 +1304,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     return 0;
   }
   SetProcessDPIAware();
+  wubi_tsf::GrantAppContainerReadAccess();
   INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_STANDARD_CLASSES};
   InitCommonControlsEx(&icc);
   CoInitialize(nullptr);

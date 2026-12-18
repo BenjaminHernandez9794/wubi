@@ -1,6 +1,8 @@
 #include "settings.h"
 
 #include <shlobj.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #include <algorithm>
 
@@ -226,6 +228,64 @@ std::string UserDictPath() {
   if (p) CoTaskMemFree(p);
   if (dir.empty()) return {};
   return ToUtf8(dir + L"\\WubiIME\\user_dict.txt");
+}
+
+namespace {
+// ALL APPLICATION PACKAGES（S-1-15-2-1）是否已有允许项
+bool AclHasAppContainerAce(PACL acl, PSID sid) {
+  if (!acl) return true;  // 空 DACL = 所有人可访问
+  for (DWORD i = 0; i < acl->AceCount; ++i) {
+    ACE_HEADER* h = nullptr;
+    if (!GetAce(acl, i, reinterpret_cast<void**>(&h)) || h->AceType != ACCESS_ALLOWED_ACE_TYPE) continue;
+    auto* ace = reinterpret_cast<ACCESS_ALLOWED_ACE*>(h);
+    if (EqualSid(reinterpret_cast<PSID>(&ace->SidStart), sid)) return true;
+  }
+  return false;
+}
+
+void GrantAppContainerReadOn(const std::wstring& object, SE_OBJECT_TYPE type, DWORD rights) {
+  PSID sid = nullptr;
+  if (!ConvertStringSidToSidW(L"S-1-15-2-1", &sid)) return;
+  PACL old_acl = nullptr, new_acl = nullptr;
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (GetNamedSecurityInfoW(object.c_str(), type, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old_acl, nullptr,
+                            &sd) == ERROR_SUCCESS) {
+    if (!AclHasAppContainerAce(old_acl, sid)) {
+      EXPLICIT_ACCESSW ea = {};
+      ea.grfAccessPermissions = rights;
+      ea.grfAccessMode = GRANT_ACCESS;
+      ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+      ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+      ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+      ea.Trustee.ptstrName = static_cast<LPWSTR>(sid);
+      if (SetEntriesInAclW(1, &ea, old_acl, &new_acl) == ERROR_SUCCESS) {
+        SetNamedSecurityInfoW(const_cast<LPWSTR>(object.c_str()), type, DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                              new_acl, nullptr);
+        LocalFree(new_acl);
+      }
+    }
+    LocalFree(sd);
+  }
+  LocalFree(sid);
+}
+}  // namespace
+
+void GrantAppContainerReadAccess() {
+  // 设置键：开始菜单、搜索框、商店应用里的输入法要读 DictDir 和各项设置
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kKey, 0, nullptr, 0, KEY_READ, nullptr, &key, nullptr) == ERROR_SUCCESS)
+    RegCloseKey(key);
+  GrantAppContainerReadOn(std::wstring(L"CURRENT_USER\\") + kKey, SE_REGISTRY_KEY, KEY_READ);
+  // 用户词库目录（%APPDATA%\WubiIME）：只读，沙盒里造词照旧不写
+  wchar_t* p = nullptr;
+  std::wstring dir;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &p)) && p) dir = p;
+  if (p) CoTaskMemFree(p);
+  if (!dir.empty()) {
+    dir += L"\\WubiIME";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    GrantAppContainerReadOn(dir, SE_FILE_OBJECT, GENERIC_READ | GENERIC_EXECUTE);
+  }
 }
 
 }  // namespace wubi_tsf

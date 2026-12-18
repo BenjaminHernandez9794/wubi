@@ -62,6 +62,11 @@ void WriteSettingQword(const wchar_t* name, ULONGLONG v);
 // 三个 .bin 都在才返回，否则返回空串（用安装目录自带的词库）。
 std::wstring OnlineDictDir();
 
+// 给 ALL APPLICATION PACKAGES 读权限：HKCU\Software\WubiIME（含子键）和 %APPDATA%\WubiIME。
+// 开始菜单、搜索框、商店应用在应用容器里，默认读不到它们，会退回安装目录的旧词库和默认设置。
+// 已有授权时不改动。由更新程序（每次登录）和设置程序启动时调用。
+void GrantAppContainerReadAccess();
+
 // 注册表键最后修改时间（设置程序改过设置后，各进程据此重新读取）
 ULONGLONG SettingsStamp();
 

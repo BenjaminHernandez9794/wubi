@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(WubiIME C CXX)
-set(WUBI_VERSION "0.6.1")
+set(WUBI_VERSION "0.6.2")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
