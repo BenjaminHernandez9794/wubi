@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "candidate_window.h"
 #include "globals.h"
@@ -20,7 +21,8 @@ class TextService : public ITfTextInputProcessorEx,
                     public ITfKeyEventSink,
                     public ITfCompositionSink,
                     public ITfDisplayAttributeProvider,
-                    public ITfCompartmentEventSink {
+                    public ITfCompartmentEventSink,
+                    public ITfFunctionProvider {
  public:
   TextService();
 
@@ -61,6 +63,18 @@ class TextService : public ITfTextInputProcessorEx,
 
   // ITfCompartmentEventSink
   STDMETHODIMP OnChange(REFGUID guid) override;
+
+  // ITfFunctionProvider（搜索框集成）
+  STDMETHODIMP GetType(GUID* guid) override;
+  STDMETHODIMP GetDescription(BSTR* desc) override;
+  STDMETHODIMP GetFunction(REFGUID guid, REFIID riid, IUnknown** out) override;
+
+  // 搜索框要的候选：组字中用当前编码，否则按 query 里的编码查
+  std::vector<std::wstring> SearchCandidates(const std::wstring& query);
+  // 搜索框先问输入法要不要这个键（组字中输入法要处理的键，搜索框就别动）
+  bool WantsKeyInComposition(WPARAM wp, LPARAM lp) const;
+  // 搜索框要求按编码原样上屏
+  void CommitRawFromUiElement();
 
   // 供语言栏按钮调用
   bool ascii_mode() const { return engine_.ascii_mode(); }
@@ -122,6 +136,7 @@ class TextService : public ITfTextInputProcessorEx,
 
   wubi::Engine engine_;
   bool engine_loaded_ = false;
+  bool function_provider_advised_ = false;
   Settings settings_;
   CandidateWindow candidates_;
   LangBarButton* langbar_ = nullptr;

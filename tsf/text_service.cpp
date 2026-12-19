@@ -1,5 +1,7 @@
 #include "text_service.h"
 
+#include "search_provider.h"
+
 #include <inputscope.h>
 #include <shellapi.h>
 
@@ -71,6 +73,8 @@ STDMETHODIMP TextService::QueryInterface(REFIID riid, void** ppv) {
     *ppv = static_cast<ITfDisplayAttributeProvider*>(this);
   else if (IsEqualIID(riid, __uuidof(ITfCompartmentEventSink)))
     *ppv = static_cast<ITfCompartmentEventSink*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfFunctionProvider)))
+    *ppv = static_cast<ITfFunctionProvider*>(this);
   if (!*ppv) return E_NOINTERFACE;
   AddRef();
   return S_OK;
@@ -124,6 +128,14 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* thread_mgr, TfClientId client
   status_.Create([this](int action, POINT pt) { OnStatusAction(action, pt); });
   ui_ = new CandidateListUI(this);
 
+  // 搜索框集成：注册功能提供者，开始菜单 / 搜索会来要 ITfFnSearchCandidateProvider
+  ComPtr<ITfSourceSingle> single;
+  if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfSourceSingle), reinterpret_cast<void**>(single.Put()))) &&
+      single &&
+      SUCCEEDED(single->AdviseSingleSink(client_id_, __uuidof(ITfFunctionProvider),
+                                         static_cast<ITfFunctionProvider*>(this))))
+    function_provider_advised_ = true;
+
   SetOpenClose(true);
   InitCompartmentSink();
   focused_ = true;
@@ -163,6 +175,13 @@ STDMETHODIMP TextService::Deactivate() {
     langbar_->Detach();
     langbar_->Release();
     langbar_ = nullptr;
+  }
+  if (function_provider_advised_ && thread_mgr_) {
+    ComPtr<ITfSourceSingle> single;
+    if (SUCCEEDED(thread_mgr_->QueryInterface(__uuidof(ITfSourceSingle), reinterpret_cast<void**>(single.Put()))) &&
+        single)
+      single->UnadviseSingleSink(client_id_, __uuidof(ITfFunctionProvider));
+    function_provider_advised_ = false;
   }
   UninitKeySink();
   UninitThreadMgrSink();
@@ -997,6 +1016,76 @@ STDMETHODIMP TextService::GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttrib
   if (!IsEqualGUID(guid, GUID_WubiDisplayAttrInput)) return E_INVALIDARG;
   *out = new DisplayAttributeInfo();
   return S_OK;
+}
+
+}  // namespace wubi_tsf
+
+namespace wubi_tsf {
+
+// ---------------------------------------------------------------- 搜索框集成
+
+STDMETHODIMP TextService::GetType(GUID* guid) {
+  if (!guid) return E_INVALIDARG;
+  *guid = CLSID_WubiTextService;
+  return S_OK;
+}
+
+STDMETHODIMP TextService::GetDescription(BSTR* desc) {
+  if (!desc) return E_INVALIDARG;
+  *desc = SysAllocString(L"五笔拼音混输");
+  return *desc ? S_OK : E_OUTOFMEMORY;
+}
+
+STDMETHODIMP TextService::GetFunction(REFGUID guid, REFIID riid, IUnknown** out) {
+  if (!out) return E_INVALIDARG;
+  *out = nullptr;
+  if (!IsEqualGUID(guid, GUID_NULL)) return E_NOINTERFACE;
+  if (IsEqualIID(riid, __uuidof(ITfFnSearchCandidateProvider)) || IsEqualIID(riid, __uuidof(ITfFunction))) {
+    auto* p = new SearchCandidateProvider(this);
+    HRESULT hr = p->QueryInterface(riid, reinterpret_cast<void**>(out));
+    p->Release();
+    return hr;
+  }
+  return QueryInterface(riid, reinterpret_cast<void**>(out));
+}
+
+std::vector<std::wstring> TextService::SearchCandidates(const std::wstring& query) {
+  std::vector<std::wstring> raw;
+  if (!engine_loaded_) return raw;
+  const auto& ctx = engine_.context();
+  std::string code;
+  std::wstring prefix;  // 组字中已选好、还没上屏的字
+  if (engine_.composing() && !ctx.input.empty()) {
+    code = ctx.input;
+    const std::string& pre = ctx.preedit;
+    if (pre.size() >= ctx.input.size() && pre.compare(pre.size() - ctx.input.size(), ctx.input.size(), ctx.input) == 0)
+      prefix = Utf8ToWide(pre.substr(0, pre.size() - ctx.input.size()));
+  } else {
+    for (wchar_t c : query) {
+      if ((c >= L'a' && c <= L'z') || c == L'\'') code.push_back(static_cast<char>(c));
+      else if (c >= L'A' && c <= L'Z') code.push_back(static_cast<char>(c - L'A' + L'a'));
+    }
+  }
+  if (code.empty()) return raw;
+  // 只要转换结果，不要逐码提示这类联想；优先完整消耗编码的候选
+  std::vector<std::wstring> full, partial;
+  for (const auto& c : engine_.Query(code)) {
+    if (c.source == wubi::CandidateSource::WubiHint || c.source == wubi::CandidateSource::Completion) continue;
+    std::wstring text = prefix + Utf8ToWide(engine_.Output(c.text));
+    (c.consumed >= code.size() ? full : partial).push_back(std::move(text));
+  }
+  raw = full.empty() ? std::move(partial) : std::move(full);
+  std::vector<std::wstring> out = FilterSearchCandidates(raw, 10);
+  DebugLog("search candidates for '%s': %u", code.c_str(), static_cast<unsigned>(out.size()));
+  return out;
+}
+
+bool TextService::WantsKeyInComposition(WPARAM wp, LPARAM lp) const {
+  return engine_.composing() && PlanKey(wp, lp).action != KeyAction::None;
+}
+
+void TextService::CommitRawFromUiElement() {
+  if (composition_context_ && engine_.composing()) CommitRawAndReset(composition_context_.Get());
 }
 
 }  // namespace wubi_tsf

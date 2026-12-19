@@ -32,6 +32,7 @@ extern const GUID kTfcatTipKeyboard;
 extern const GUID kTfcatDisplayAttributeProvider;
 extern const GUID kTfcatTipcapImmersiveSupport;
 extern const GUID kTfcatTipcapSystraySupport;
+extern const GUID kTfcatTipcapUiElementEnabled;
 extern const GUID kLbiInputMode;
 extern const GUID kCompartmentKeyboardOpenClose;
 extern const GUID kPropAttribute;

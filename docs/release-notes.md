@@ -1,3 +1,17 @@
+## 五笔拼音混输 v0.6.3
+
+### 下载
+- **wubi-ime-setup-0.6.3.exe**：安装程序（推荐），可直接覆盖安装旧版本
+- **wubi-ime-windows-v0.6.3.zip**：免安装包
+
+安装程序没有代码签名，SmartScreen 可能提示“未知发布者”，点“更多信息 → 仍要运行”。
+
+### 新增
+- 搜索框集成：实现 `ITfFnSearchCandidateProvider` 和 `ITfIntegratableCandidateListUIElement`，开始菜单 / Windows 搜索可以把候选内联显示在搜索框下，并把转换结果当作搜索词的备选一起搜（不含联想和逐码提示，去掉互为前缀的候选，最多 10 个）
+- 注册 `GUID_TFCAT_TIPCAP_UIELEMENTENABLED`，正式声明支持 UIless 模式
+
+---
+
 ## 五笔拼音混输 v0.6.2
 
 ### 下载

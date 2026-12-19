@@ -36,6 +36,7 @@ const GUID* const kCategories[] = {
     &kTfcatDisplayAttributeProvider,
     &kTfcatTipcapImmersiveSupport,
     &kTfcatTipcapSystraySupport,
+    &kTfcatTipcapUiElementEnabled,
 };
 
 }  // namespace

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(WubiIME C CXX)
-set(WUBI_VERSION "0.6.2")
+set(WUBI_VERSION "0.6.3")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,6 +73,7 @@ if(WIN32)
     tsf/candidate_window.cpp
     tsf/status_window.cpp
     tsf/ui_element.cpp
+    tsf/search_provider.cpp
     tsf/display_attribute.cpp
     tsf/langbar.cpp
     tsf/text_service.cpp

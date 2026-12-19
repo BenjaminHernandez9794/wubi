@@ -7,6 +7,8 @@ namespace wubi_tsf {
 namespace {
 // {9B4B3A41-2C7E-4C8F-9E5A-3F1D6B2C8A17}：本输入法候选列表 UI 元素
 const GUID kCandidateUiGuid = {0x9b4b3a41, 0x2c7e, 0x4c8f, {0x9e, 0x5a, 0x3f, 0x1d, 0x6b, 0x2c, 0x8a, 0x17}};
+// GUID_INTEGRATIONSTYLE_SEARCHBOX {E6D1BD11-82F7-4903-AE21-1A6397CDE2EB}（ctffunc.h 里只有声明）
+const GUID kIntegrationStyleSearchBox = {0xe6d1bd11, 0x82f7, 0x4903, {0xae, 0x21, 0x1a, 0x63, 0x97, 0xcd, 0xe2, 0xeb}};
 }
 
 void CandidateListUI::SetContent(std::vector<std::wstring> items, UINT selection, ITfDocumentMgr* dm) {
@@ -26,6 +28,8 @@ STDMETHODIMP CandidateListUI::QueryInterface(REFIID riid, void** ppv) {
       IsEqualIID(riid, __uuidof(ITfCandidateListUIElement)) ||
       IsEqualIID(riid, __uuidof(ITfCandidateListUIElementBehavior)))
     *ppv = static_cast<ITfCandidateListUIElementBehavior*>(this);
+  else if (IsEqualIID(riid, __uuidof(ITfIntegratableCandidateListUIElement)))
+    *ppv = static_cast<ITfIntegratableCandidateListUIElement*>(this);
   if (!*ppv) return E_NOINTERFACE;
   AddRef();
   return S_OK;
@@ -117,6 +121,36 @@ STDMETHODIMP CandidateListUI::Finalize() {
 
 STDMETHODIMP CandidateListUI::Abort() {
   if (owner_) owner_->OnUiElementAbort();
+  return S_OK;
+}
+
+// ---------------------------------------------------------------- 搜索框集成
+
+STDMETHODIMP CandidateListUI::SetIntegrationStyle(GUID style) {
+  return IsEqualGUID(style, kIntegrationStyleSearchBox) ? S_OK : E_NOTIMPL;
+}
+
+STDMETHODIMP CandidateListUI::GetSelectionStyle(TfIntegratableCandidateListSelectionStyle* style) {
+  if (!style) return E_INVALIDARG;
+  *style = STYLE_ACTIVE_SELECTION;
+  return S_OK;
+}
+
+// 组字中输入法要处理的键（选字数字、空格、翻页、上下）告诉搜索框别动；其余交给搜索框
+STDMETHODIMP CandidateListUI::OnKeyDown(WPARAM wp, LPARAM lp, BOOL* eaten) {
+  if (!eaten) return E_INVALIDARG;
+  *eaten = owner_ && owner_->WantsKeyInComposition(wp, lp) ? TRUE : FALSE;
+  return S_OK;
+}
+
+STDMETHODIMP CandidateListUI::ShowCandidateNumbers(BOOL* show) {
+  if (!show) return E_INVALIDARG;
+  *show = TRUE;
+  return S_OK;
+}
+
+STDMETHODIMP CandidateListUI::FinalizeExactCompositionString() {
+  if (owner_) owner_->CommitRawFromUiElement();
   return S_OK;
 }
 

@@ -2,6 +2,8 @@
 // 改为通过这个接口读取候选自己画；普通程序里它只是个旁观者，候选仍由 CandidateWindow 显示。
 #pragma once
 
+#include <ctffunc.h>
+
 #include <string>
 #include <vector>
 
@@ -11,7 +13,7 @@ namespace wubi_tsf {
 
 class TextService;
 
-class CandidateListUI : public ITfCandidateListUIElementBehavior {
+class CandidateListUI : public ITfCandidateListUIElementBehavior, public ITfIntegratableCandidateListUIElement {
  public:
   explicit CandidateListUI(TextService* owner) : owner_(owner) {}
   void Detach() { owner_ = nullptr; }
@@ -49,6 +51,13 @@ class CandidateListUI : public ITfCandidateListUIElementBehavior {
   STDMETHODIMP SetSelection(UINT index) override;
   STDMETHODIMP Finalize() override;
   STDMETHODIMP Abort() override;
+
+  // ITfIntegratableCandidateListUIElement（开始菜单 / Windows 搜索把候选内联画在搜索框下）
+  STDMETHODIMP SetIntegrationStyle(GUID style) override;
+  STDMETHODIMP GetSelectionStyle(TfIntegratableCandidateListSelectionStyle* style) override;
+  STDMETHODIMP OnKeyDown(WPARAM wp, LPARAM lp, BOOL* eaten) override;
+  STDMETHODIMP ShowCandidateNumbers(BOOL* show) override;
+  STDMETHODIMP FinalizeExactCompositionString() override;
 
  private:
   virtual ~CandidateListUI() = default;
