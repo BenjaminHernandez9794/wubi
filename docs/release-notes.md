@@ -9,6 +9,8 @@
 ### 新增
 - 搜索框集成：实现 `ITfFnSearchCandidateProvider` 和 `ITfIntegratableCandidateListUIElement`，开始菜单 / Windows 搜索可以把候选内联显示在搜索框下，并把转换结果当作搜索词的备选一起搜（不含联想和逐码提示，去掉互为前缀的候选，最多 10 个）
 - 注册 `GUID_TFCAT_TIPCAP_UIELEMENTENABLED`，正式声明支持 UIless 模式
+- 说明：Win10 任务栏搜索框（SearchApp）实测不调用这套接口，仍显示输入法自己的候选窗；接口按微软文档实现，供支持它的系统和应用使用
+- DLL 版本信息改为 0.6.3（之前一直显示 0.6.1）
 
 ---
 

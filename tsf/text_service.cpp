@@ -1039,6 +1039,7 @@ STDMETHODIMP TextService::GetDescription(BSTR* desc) {
 STDMETHODIMP TextService::GetFunction(REFGUID guid, REFIID riid, IUnknown** out) {
   if (!out) return E_INVALIDARG;
   *out = nullptr;
+  DebugLog("GetFunction requested");
   if (!IsEqualGUID(guid, GUID_NULL)) return E_NOINTERFACE;
   if (IsEqualIID(riid, __uuidof(ITfFnSearchCandidateProvider)) || IsEqualIID(riid, __uuidof(ITfFunction))) {
     auto* p = new SearchCandidateProvider(this);
