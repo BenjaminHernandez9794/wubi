@@ -10,7 +10,7 @@ import json
 import os
 import sys
 
-FORMAT = 1  # 与 engine 的 .bin 文件格式版本一致（compile_dict.py VERSION）
+FORMAT = 2  # dicts.json 清单格式：2 = 五笔含自动补充词（记录 flags），旧版客户端不认，不会换上
 
 
 def main(src, out, version, label, repo):

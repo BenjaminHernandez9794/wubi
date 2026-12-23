@@ -47,7 +47,8 @@ struct Dict::RawRecord {
   uint8_t key_len;
   uint8_t aux_len;
   uint8_t charset;
-  uint8_t pad[3];
+  uint8_t flags;  // bit0：自动补充的词（五笔：从拼音词库生成编码）
+  uint8_t pad[2];
 };
 #pragma pack(pop)
 static_assert(sizeof(Dict::RawRecord) == 24, "record size");
@@ -128,6 +129,7 @@ std::string_view Dict::Aux(uint32_t i) const {
   return Str(r->aux_off, r->aux_len);
 }
 uint32_t Dict::Weight(uint32_t i) const { return Rec(i)->weight; }
+bool Dict::IsExtra(uint32_t i) const { return (Rec(i)->flags & 1) != 0; }
 Charset Dict::CharsetOf(uint32_t i) const { return static_cast<Charset>(Rec(i)->charset); }
 
 std::pair<uint32_t, uint32_t> Dict::EqualRange(std::string_view key) const {

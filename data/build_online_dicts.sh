@@ -13,13 +13,15 @@ PINYIN_SRC=(cn_dicts/8105 cn_dicts/base cn_dicts/ext cn_dicts/others)
 args=()
 for f in "${PINYIN_SRC[@]}"; do args+=("$FROST/$f.dict.yaml"); done
 python3 "$HERE/compile_dict.py" pinyin --word-cost 20 "${args[@]}" "$OUT/pinyin.bin"
-python3 "$HERE/compile_dict.py" wubi "$JIDIAN/wubi86_jidian.dict.yaml" "$OUT/wubi86.bin"
+# 五笔：极点码表 + 白霜基础词库里极点没有的多字词（按 86 规则自动编码，同码排在极点原词之后）
+python3 "$HERE/compile_dict.py" wubi --extra-words "$FROST/cn_dicts/base.dict.yaml" "$JIDIAN/wubi86_jidian.dict.yaml" "$OUT/wubi86.bin"
 python3 "$HERE/compile_s2t.py" "$HERE/src/STCharacters.txt" "$HERE/src/STPhrases.txt" "$OUT/s2t.bin"
 
 {
   echo "rime-frost $(git -C "$FROST" rev-parse HEAD)"
   echo "rime-wubi86-jidian $(git -C "$JIDIAN" rev-parse HEAD)"
   echo "pinyin-src ${PINYIN_SRC[*]} word-cost 20"
+  echo "wubi-extra cn_dicts/base"
   echo "tools $(cat "$HERE/compile_dict.py" "$HERE/compile_s2t.py" "$HERE/src/STCharacters.txt" "$HERE/src/STPhrases.txt" | sha256sum | cut -c1-16)"
 } > "$OUT/sources.txt"
 cat "$OUT/sources.txt"

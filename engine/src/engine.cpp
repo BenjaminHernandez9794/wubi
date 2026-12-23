@@ -80,10 +80,13 @@ void Engine::Reset() {
 // ---------------------------------------------------------------- 候选生成
 
 size_t Engine::ExactWubiCount(const std::string& in) const {
+  // 自动补充的词（在线词库从拼音词库生成编码）不挡码表原词的四码唯一上屏：
+  // 有原词时只数原词，整个码位都是补充词时才数补充词
   auto range = wubi_.EqualRange(in);
-  size_t n = 0;
+  size_t n = 0, extra = 0;
   for (uint32_t r = range.first; r < range.second; ++r)
-    if (wubi_.CharsetOf(r) <= config_.charset) ++n;
+    if (wubi_.CharsetOf(r) <= config_.charset) ++(wubi_.IsExtra(r) ? extra : n);
+  if (n == 0) n = extra;
   for (const UserEntry* e : user_.ByWubi(in)) {
     bool dup = false;
     for (uint32_t r = range.first; r < range.second && !dup; ++r) dup = wubi_.Text(r) == e->text;
@@ -133,9 +136,10 @@ std::vector<Candidate> Engine::WubiCandidates(const std::string& in, bool with_h
     std::vector<uint32_t> hints;
     for (uint32_t r = pr.first; r < pr.second; ++r)
       if (wubi_.Key(r).size() > in.size() && wubi_.CharsetOf(r) <= config_.charset) hints.push_back(r);
-    // 先显示多一码的，再显示多两码的；同长度保持码表顺序
+    // 先显示多一码的，再显示多两码的；同长度码表原条目在前、自动补充的词在后，其余保持码表顺序
     std::stable_sort(hints.begin(), hints.end(), [this](uint32_t a, uint32_t b) {
-      return wubi_.Key(a).size() < wubi_.Key(b).size();
+      if (wubi_.Key(a).size() != wubi_.Key(b).size()) return wubi_.Key(a).size() < wubi_.Key(b).size();
+      return !wubi_.IsExtra(a) && wubi_.IsExtra(b);
     });
     const size_t limit = out.size() + static_cast<size_t>(config_.max_prefix_hints);
     for (uint32_t r : hints) {

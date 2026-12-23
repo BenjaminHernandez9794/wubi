@@ -22,7 +22,7 @@ inline std::string LatestJsonUrl() {
 inline std::string DictsJsonUrl() {
   return std::string("https://github.com/") + kRepo + "/releases/download/dicts/dicts.json";
 }
-constexpr int kDictFormat = 1;  // 与 engine 的 .bin 文件格式版本一致
+constexpr int kDictFormat = 2;  // dicts.json 清单格式（2：五笔含自动补充词，需要新引擎）；.bin 文件版本仍是 1
 inline std::string ApiLatestUrl() { return std::string("https://api.github.com/repos/") + kRepo + "/releases/latest"; }
 
 // "v0.4.1" / "0.4.1" -> {0,4,1}
